@@ -11,24 +11,20 @@
  * conta, o script só envia se comercial@ estiver configurado nela como "Enviar e-mail como"
  * (Gmail > Configurações > Contas); senão, ele não envia nada e avisa o motivo.
  *
- * Como instalar (uma vez):
+ * Como instalar (uma vez), logado em comercial@serviscon.com.br:
  * 1. Abra a planilha, menu Extensões > Apps Script.
- * 2. Apague o conteúdo do editor, cole este arquivo e troque SEGREDO por uma senha longa
- *    qualquer (a mesma vai na variável PROSPECCAO_WEBHOOK_SECRET da Vercel). Salve.
- * 3. Implantar > Nova implantação > tipo "App da Web".
- *    Executar como: "Eu"; Quem pode acessar: "Qualquer pessoa". Implantar e autorizar.
- * 4. Copie a URL do app da Web (termina em /exec) para URL_WEB_APP aqui embaixo e para a
- *    variável PROSPECCAO_WEBHOOK_URL da Vercel. Salve e publique uma nova versão.
- * 5. Rode uma vez a função instalar (Executar > instalar). Ela cria a aba ENVIOS, a lista
- *    de status, o menu "Prospecção" na planilha e o envio diário automático.
+ * 2. Apague o conteúdo do editor, cole este arquivo e troque SEGREDO pelo mesmo valor
+ *    da variável PROSPECCAO_SECRET da Vercel. Salve.
+ * 3. Rode uma vez a função instalar (Executar > instalar) e autorize. Ela cria a aba ENVIOS,
+ *    a lista de status, o menu "Prospecção" na planilha, o envio diário automático e a
+ *    atualização de hora em hora do painel do site.
  *
- * Se editar este script depois, use Implantar > Gerenciar implantações > editar > "Nova versão",
- * para manter a mesma URL.
+ * Não é preciso implantar como app da Web: o descadastro e o painel ficam no site
+ * (landing.serviscon.com.br/descadastro e /admin/prospeccao). A planilha conversa com o
+ * site pela função sincronizar.
  */
 
 const SEGREDO = 'COLE_AQUI_O_SEGREDO'
-// URL deste app da Web (Implantar > Gerenciar implantações), usada no link de descadastro
-const URL_WEB_APP = 'COLE_AQUI_A_URL_DO_APP_DA_WEB'
 
 const ENVIO_ATIVO = true
 const REMETENTE = 'comercial@serviscon.com.br'
@@ -153,9 +149,10 @@ function instalar() {
   envios.setFrozenRows(1)
 
   ScriptApp.getProjectTriggers()
-    .filter(gatilho => ['enviarSequencia', 'abrirMenu'].indexOf(gatilho.getHandlerFunction()) !== -1)
+    .filter(gatilho => ['enviarSequencia', 'sincronizar'].indexOf(gatilho.getHandlerFunction()) !== -1)
     .forEach(gatilho => ScriptApp.deleteTrigger(gatilho))
   ScriptApp.newTrigger('enviarSequencia').timeBased().everyDays(1).atHour(HORA_DO_ENVIO).inTimezone(FUSO).create()
+  ScriptApp.newTrigger('sincronizar').timeBased().everyHours(1).create()
 
   // Autoriza o Gmail e confere se esta conta pode enviar como REMETENTE
   const conta = normalizarEmail(Session.getEffectiveUser().getEmail())
@@ -164,6 +161,13 @@ function instalar() {
   if (!podeEnviar) {
     planilha.toast('Atenção: instale logado em ' + REMETENTE + '. Desta conta (' + conta + ') nada será enviado.', 'Prospecção', 15)
     console.warn('Esta conta (' + conta + ') não pode enviar como ' + REMETENTE + ': instale o script logado nela.')
+  }
+
+  try {
+    sincronizar()
+  } catch (erro) {
+    planilha.toast('Instalado, mas o site não respondeu: confira o SEGREDO. ' + erro, 'Prospecção', 15)
+    throw erro
   }
 
   planilha.toast('Prospecção instalada: envio diário às ' + HORA_DO_ENVIO + 'h, em dias úteis.', 'Serviscon', 8)
@@ -175,9 +179,15 @@ function onOpen() {
     .createMenu('Prospecção')
     .addItem('Enviar agora (contatos novos e com envio vencido)', 'enviarAgora')
     .addItem('Receber os 4 e-mails de teste no meu e-mail', 'testarSequencia')
+    .addItem('Atualizar painel do site', 'atualizarPainel')
     .addSeparator()
     .addItem('Instalar / reinstalar', 'instalar')
     .addToUi()
+}
+
+function atualizarPainel() {
+  sincronizar()
+  SpreadsheetApp.getActiveSpreadsheet().toast('Painel do site atualizado.', 'Prospecção', 6)
 }
 
 function enviarAgora() {
@@ -199,13 +209,16 @@ function enviarSequencia(manual) {
 
   const lock = LockService.getScriptLock()
   if (!lock.tryLock(30000)) return 0
+  let enviados = 0
   try {
+    // Sem a lista de descadastros do site, não envia (para não escrever a quem pediu para sair)
+    aplicarDescadastros(trocarComSite(null))
+
     const aba = abaContatos()
     const colunas = colunasDoCabecalho(aba)
     const valores = aba.getDataRange().getValues()
     const hoje = dataTexto(new Date())
     let restantes = Math.max(0, LIMITE_DIARIO - enviadosHoje())
-    let enviados = 0
 
     // E-mails que já estão (ou estiveram) em sequência não recebem de novo
     const vistos = {}
@@ -264,10 +277,16 @@ function enviarSequencia(manual) {
         if (String(erro).indexOf('não pode enviar como') !== -1) break // conta errada: não adianta tentar os outros
       }
     }
-    return enviados
   } finally {
     lock.releaseLock()
   }
+
+  try {
+    trocarComSite(dadosDoPainel())
+  } catch (erro) {
+    console.warn('Envios feitos, mas o painel do site não foi atualizado: ' + erro)
+  }
+  return enviados
 }
 
 function enviarProximo(aba, colunas, numeroLinha, dados) {
@@ -525,122 +544,125 @@ function modelo(email, dados) {
   )
 }
 
-// ---------------------------------------------------------------- descadastro (link no rodapé)
-
-function doGet(e) {
-  const email = normalizarEmail(e && e.parameter && e.parameter.email)
-  const token = String((e && e.parameter && e.parameter.t) || '')
-
-  if (!email || token !== tokenDescadastro(email)) {
-    return pagina('Link inválido', 'Não foi possível confirmar este pedido. Se quiser, responda a qualquer e-mail nosso pedindo o descadastro.')
-  }
-
-  const lock = LockService.getScriptLock()
-  lock.waitLock(10000)
-  try {
-    const aba = abaContatos()
-    const colunas = colunasDoCabecalho(aba)
-    const valores = aba.getDataRange().getValues()
-    for (let i = 1; i < valores.length; i++) {
-      if (normalizarEmail(valores[i][colunas.email]) === email && String(valores[i][colunas.status]).trim() !== STATUS.DESCADASTRADO) {
-        marcar(aba, colunas, i + 1, STATUS.DESCADASTRADO)
-        registrar(lerLinha(valores[i], colunas), '', '', 'Descadastrou-se')
-      }
-    }
-  } finally {
-    lock.releaseLock()
-  }
-
-  return pagina('Pronto!', 'Você não vai mais receber nossos e-mails. Se precisar da Serviscon, é só falar com a gente pelo site.')
-}
+// ---------------------------------------------------------------- site: descadastro e painel
 
 function tokenDescadastro(email) {
   const assinatura = Utilities.computeHmacSha256Signature('prospeccao:' + normalizarEmail(email), SEGREDO)
   return Utilities.base64EncodeWebSafe(assinatura).replace(/=+$/, '').slice(0, 24)
 }
 
+// O link abre landing.serviscon.com.br/descadastro, que pede um clique de confirmação
 function linkDescadastro(email) {
-  return URL_WEB_APP + '?email=' + encodeURIComponent(normalizarEmail(email)) + '&t=' + tokenDescadastro(email)
+  return SITE + '/descadastro?email=' + encodeURIComponent(normalizarEmail(email)) + '&t=' + tokenDescadastro(email)
 }
 
-function pagina(titulo, texto) {
-  const html =
-    '<div style="font-family:Arial,sans-serif;max-width:520px;margin:60px auto;padding:32px;border-radius:16px;' +
-    'background:#f5f8ff;color:#14235c;text-align:center"><h1 style="margin:0 0 12px">' + escapar(titulo) +
-    '</h1><p style="font-size:16px;line-height:1.5;color:#4a5568">' + escapar(texto) +
-    '</p><p><a href="' + SITE + '" style="color:#2563eb">landing.serviscon.com.br</a></p></div>'
-  return HtmlService.createHtmlOutput(html).setTitle('Serviscon')
-}
-
-// ---------------------------------------------------------------- painel do site (/admin/prospeccao)
-
-/** O painel do site pede os dados aqui, com o segredo. Só leitura. */
-function doPost(e) {
+/**
+ * Conversa com o site: marca na planilha quem pediu descadastro e envia a foto atual da
+ * planilha para o painel /admin/prospeccao. Roda de hora em hora e após cada envio.
+ */
+function sincronizar() {
+  const lock = LockService.getScriptLock()
+  lock.waitLock(30000)
   try {
-    const pedido = JSON.parse(e.postData.contents)
-    if (pedido.secret !== SEGREDO) return resposta({ ok: false, error: 'não autorizado' })
-    if (pedido.acao !== 'painel') return resposta({ ok: false, error: 'ação desconhecida' })
+    aplicarDescadastros(trocarComSite(null))
+  } finally {
+    lock.releaseLock()
+  }
+  trocarComSite(dadosDoPainel())
+}
 
-    const contatosAba = abaContatos()
-    const colunas = colunasDoCabecalho(contatosAba)
-    const valores = contatosAba.getDataRange().getValues()
-    const contatos = []
-    for (let i = 1; i < valores.length; i++) {
-      const dados = lerLinha(valores[i], colunas)
-      if (!dados.email && !dados.empresa && !dados.nome) continue
-      contatos.push({
-        linha: i + 1,
-        empresa: dados.empresa,
-        nome: dados.nome,
-        email: dados.email,
-        segmento: dados.segmento,
-        cidade: dados.cidade,
-        servico: dados.servico,
-        status: dados.status || 'Aguardando 1º envio',
-        enviados: Number(dados.enviados) || 0,
-        ultimo: texto(valores[i][colunas.ultimo]),
-        proximo: texto(valores[i][colunas.proximo]),
-      })
+// Envia a foto do painel (ou nada) e devolve a lista de e-mails descadastrados no site
+function trocarComSite(painel) {
+  const corpo = { secret: SEGREDO }
+  if (painel) corpo.painel = painel
+  const resposta = UrlFetchApp.fetch(SITE + '/api/prospeccao/sync', {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify(corpo),
+    muteHttpExceptions: true,
+  })
+  const dados = JSON.parse(resposta.getContentText() || '{}')
+  if (resposta.getResponseCode() !== 200 || !dados.ok) {
+    throw new Error('O site recusou a sincronização (' + resposta.getResponseCode() + '): ' + (dados.error || 'confira o SEGREDO'))
+  }
+  return dados.descadastros || []
+}
+
+function aplicarDescadastros(lista) {
+  if (!lista || lista.length === 0) return
+  const descadastrados = {}
+  lista.forEach(email => {
+    descadastrados[normalizarEmail(email)] = true
+  })
+  const aba = abaContatos()
+  const colunas = colunasDoCabecalho(aba)
+  const valores = aba.getDataRange().getValues()
+  for (let i = 1; i < valores.length; i++) {
+    const email = normalizarEmail(valores[i][colunas.email])
+    if (descadastrados[email] && String(valores[i][colunas.status]).trim() !== STATUS.DESCADASTRADO) {
+      marcar(aba, colunas, i + 1, STATUS.DESCADASTRADO)
+      registrar(lerLinha(valores[i], colunas), '', '', 'Descadastrou-se')
     }
+  }
+}
 
-    const enviosAba = abaEnvios()
-    const totalEnvios = Math.max(0, enviosAba.getLastRow() - 1)
-    const quantos = Math.min(totalEnvios, 2000)
-    const envios = quantos === 0 ? [] : enviosAba
-      .getRange(enviosAba.getLastRow() - quantos + 1, 1, quantos, COLUNAS_ENVIOS.length)
-      .getValues()
-      .reverse()
-      .map(linha => ({
-        dataHora: texto(linha[0]),
-        empresa: texto(linha[1]),
-        nome: texto(linha[2]),
-        email: texto(linha[3]),
-        segmento: texto(linha[4]),
-        etapa: texto(linha[5]),
-        assunto: texto(linha[6]),
-        resultado: texto(linha[7]),
-      }))
-
-    const totalEnviados = totalEnvios === 0 ? 0 : enviosAba
-      .getRange(2, COLUNAS_ENVIOS.length, totalEnvios, 1)
-      .getValues()
-      .filter(linha => texto(linha[0]) === 'Enviado').length
-
-    return resposta({
-      ok: true,
-      totalEnviados: totalEnviados,
-      geradoEm: Utilities.formatDate(new Date(), FUSO, 'dd/MM/yyyy HH:mm'),
-      planilha: SpreadsheetApp.getActiveSpreadsheet().getUrl(),
-      remetente: Session.getEffectiveUser().getEmail(),
-      limiteDiario: LIMITE_DIARIO,
-      enviadosHoje: enviadosHoje(),
-      totalSequencia: SEQUENCIA.length,
-      totalEnvios: totalEnvios,
-      contatos: contatos,
-      envios: envios,
+function dadosDoPainel() {
+  const contatosAba = abaContatos()
+  const colunas = colunasDoCabecalho(contatosAba)
+  const valores = contatosAba.getDataRange().getValues()
+  const contatos = []
+  for (let i = 1; i < valores.length; i++) {
+    const dados = lerLinha(valores[i], colunas)
+    if (!dados.email && !dados.empresa && !dados.nome) continue
+    contatos.push({
+      linha: i + 1,
+      empresa: dados.empresa,
+      nome: dados.nome,
+      email: dados.email,
+      segmento: dados.segmento,
+      cidade: dados.cidade,
+      servico: dados.servico,
+      status: dados.status || 'Aguardando 1º envio',
+      enviados: Number(dados.enviados) || 0,
+      ultimo: texto(valores[i][colunas.ultimo]),
+      proximo: texto(valores[i][colunas.proximo]),
     })
-  } catch (erro) {
-    return resposta({ ok: false, error: String(erro) })
+  }
+
+  const enviosAba = abaEnvios()
+  const totalEnvios = Math.max(0, enviosAba.getLastRow() - 1)
+  const quantos = Math.min(totalEnvios, 2000)
+  const envios = quantos === 0 ? [] : enviosAba
+    .getRange(enviosAba.getLastRow() - quantos + 1, 1, quantos, COLUNAS_ENVIOS.length)
+    .getValues()
+    .reverse()
+    .map(linha => ({
+      dataHora: texto(linha[0]),
+      empresa: texto(linha[1]),
+      nome: texto(linha[2]),
+      email: texto(linha[3]),
+      segmento: texto(linha[4]),
+      etapa: texto(linha[5]),
+      assunto: texto(linha[6]),
+      resultado: texto(linha[7]),
+    }))
+
+  const totalEnviados = totalEnvios === 0 ? 0 : enviosAba
+    .getRange(2, COLUNAS_ENVIOS.length, totalEnvios, 1)
+    .getValues()
+    .filter(linha => texto(linha[0]) === 'Enviado').length
+
+  return {
+    totalEnviados: totalEnviados,
+    geradoEm: Utilities.formatDate(new Date(), FUSO, 'dd/MM/yyyy HH:mm'),
+    planilha: SpreadsheetApp.getActiveSpreadsheet().getUrl(),
+    remetente: REMETENTE,
+    limiteDiario: LIMITE_DIARIO,
+    enviadosHoje: enviadosHoje(),
+    totalSequencia: SEQUENCIA.length,
+    totalEnvios: totalEnvios,
+    contatos: contatos,
+    envios: envios,
   }
 }
 
@@ -777,6 +799,3 @@ function seguro(valor) {
   return /^[=+\-@]/.test(valorTexto) ? "'" + valorTexto : valorTexto
 }
 
-function resposta(objeto) {
-  return ContentService.createTextOutput(JSON.stringify(objeto)).setMimeType(ContentService.MimeType.JSON)
-}

@@ -199,7 +199,8 @@ export default function AdminProspeccaoPage() {
             </section>
             <p className="mt-3 text-gray-500 text-sm">
               Os e-mails saem de <b>{painel.remetente || 'conta da planilha'}</b> em dias úteis, às 9h, em uma sequência de{' '}
-              {painel.totalSequencia} e-mails por contato. Para parar um contato, mude o STATUS dele na planilha.
+              {painel.totalSequencia} e-mails por contato. Para parar um contato, mude o STATUS dele na planilha. Este painel é
+              atualizado pela planilha de hora em hora e após cada envio (ou pelo menu Prospecção → Atualizar painel do site).
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
