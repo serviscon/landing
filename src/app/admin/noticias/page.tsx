@@ -67,6 +67,9 @@ export default function AdminNoticiasPage() {
             <p className="text-gray-600">Gerencie todas as notícias da Serviscon</p>
           </div>
           <div className="flex gap-3">
+            <Link href="/admin/prospeccao">
+              <Button variant="outline">Prospecção</Button>
+            </Link>
             <Link href="/admin/candidaturas">
               <Button variant="outline">Candidaturas</Button>
             </Link>
