@@ -44,3 +44,20 @@ export const candidaturasTable = sqliteTable('candidaturas', {
 })
 
 export type Candidatura = typeof candidaturasTable.$inferSelect
+
+// Prospecção por e-mail: quem pediu para não receber mais (link no rodapé dos e-mails)
+export const prospeccaoDescadastrosTable = sqliteTable('prospeccao_descadastros', {
+  email: text().primaryKey(), // sempre em minúsculas
+  createdAt: text()
+    .default(sql`CURRENT_TIMESTAMP`)
+    .notNull(),
+})
+
+// Prospecção por e-mail: última foto da planilha, enviada pelo Apps Script, para o painel
+export const prospeccaoPainelTable = sqliteTable('prospeccao_painel', {
+  id: integer().primaryKey(), // sempre 1
+  dados: text({ mode: 'json' }).notNull(),
+  updatedAt: text()
+    .default(sql`CURRENT_TIMESTAMP`)
+    .notNull(),
+})
