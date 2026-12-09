@@ -187,6 +187,9 @@ export default function AdminCandidaturasPage() {
             </p>
           </div>
           <div className="flex gap-3">
+            <Link href="/admin/prospeccao">
+              <Button variant="outline">Prospecção</Button>
+            </Link>
             <Link href="/admin/noticias">
               <Button variant="outline">Notícias</Button>
             </Link>
