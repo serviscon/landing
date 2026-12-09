@@ -6,8 +6,10 @@
  * cidade de cada um. Cada envio fica registrado na aba ENVIOS e aparece no painel
  * landing.serviscon.com.br/admin/prospeccao.
  *
- * Os e-mails saem da conta Google que instalar este script. Por isso, instale logado
- * na conta da Serviscon que deve enviar (de preferência a que recebe as respostas).
+ * Os e-mails saem de REMETENTE (comercial@serviscon.com.br). Instale este script logado
+ * nessa conta: assim o envio sai dela e as respostas chegam nela. Se instalar por outra
+ * conta, o script só envia se comercial@ estiver configurado nela como "Enviar e-mail como"
+ * (Gmail > Configurações > Contas); senão, ele não envia nada e avisa o motivo.
  *
  * Como instalar (uma vez):
  * 1. Abra a planilha, menu Extensões > Apps Script.
@@ -29,7 +31,8 @@ const SEGREDO = 'COLE_AQUI_O_SEGREDO'
 const URL_WEB_APP = 'COLE_AQUI_A_URL_DO_APP_DA_WEB'
 
 const ENVIO_ATIVO = true
-const RESPONDER_PARA = 'comercial@serviscon.com.br'
+const REMETENTE = 'comercial@serviscon.com.br'
+const RESPONDER_PARA = REMETENTE
 const NOME_REMETENTE = 'Serviscon'
 const FUSO = 'America/Fortaleza'
 const HORA_DO_ENVIO = 9 // envio diário, em dias úteis
@@ -154,8 +157,14 @@ function instalar() {
     .forEach(gatilho => ScriptApp.deleteTrigger(gatilho))
   ScriptApp.newTrigger('enviarSequencia').timeBased().everyDays(1).atHour(HORA_DO_ENVIO).inTimezone(FUSO).create()
 
-  // Garante as permissões de leitura do Gmail usadas para detectar respostas
-  if (DETECTAR_RESPOSTAS) GmailApp.getInboxUnreadCount()
+  // Autoriza o Gmail e confere se esta conta pode enviar como REMETENTE
+  const conta = normalizarEmail(Session.getEffectiveUser().getEmail())
+  const podeEnviar = conta === normalizarEmail(REMETENTE) ||
+    GmailApp.getAliases().map(normalizarEmail).indexOf(normalizarEmail(REMETENTE)) !== -1
+  if (!podeEnviar) {
+    planilha.toast('Atenção: instale logado em ' + REMETENTE + '. Desta conta (' + conta + ') nada será enviado.', 'Prospecção', 15)
+    console.warn('Esta conta (' + conta + ') não pode enviar como ' + REMETENTE + ': instale o script logado nela.')
+  }
 
   planilha.toast('Prospecção instalada: envio diário às ' + HORA_DO_ENVIO + 'h, em dias úteis.', 'Serviscon', 8)
   console.log('Prospecção instalada: envio diário às ' + HORA_DO_ENVIO + 'h, em dias úteis, até ' + LIMITE_DIARIO + ' por dia.')
@@ -252,6 +261,7 @@ function enviarSequencia(manual) {
       } catch (erro) {
         console.error('Falha no envio (linha ' + numeroLinha + '): ' + erro)
         registrar(dados, (Number(dados.enviados) || 0) + 1, '', 'Falhou: ' + String(erro).slice(0, 200))
+        if (String(erro).indexOf('não pode enviar como') !== -1) break // conta errada: não adianta tentar os outros
       }
     }
     return enviados
@@ -269,13 +279,7 @@ function enviarProximo(aba, colunas, numeroLinha, dados) {
   }
 
   const email = etapa.montar(personalizar(dados))
-  MailApp.sendEmail({
-    to: dados.email.trim(),
-    subject: email.assunto,
-    htmlBody: modelo(email, dados),
-    name: NOME_REMETENTE,
-    replyTo: RESPONDER_PARA,
-  })
+  enviarEmail(dados.email.trim(), email.assunto, modelo(email, dados))
 
   const seguinte = SEQUENCIA[enviados + 1]
   aba.getRange(numeroLinha, colunas.enviados + 1).setValue(String(enviados + 1))
@@ -285,6 +289,27 @@ function enviarProximo(aba, colunas, numeroLinha, dados) {
 
   registrar(dados, enviados + 1, email.assunto, 'Enviado')
   return true
+}
+
+/**
+ * Envia sempre como REMETENTE: direto, se o script roda nessa conta, ou pelo
+ * "Enviar e-mail como" do Gmail. Em qualquer outro caso, não envia.
+ */
+function enviarEmail(para, assunto, html) {
+  const conta = normalizarEmail(Session.getEffectiveUser().getEmail())
+  const remetente = normalizarEmail(REMETENTE)
+  const opcoes = { htmlBody: html, name: NOME_REMETENTE, replyTo: RESPONDER_PARA }
+  if (conta === remetente) {
+    GmailApp.sendEmail(para, assunto, '', opcoes)
+    return
+  }
+  if (GmailApp.getAliases().map(normalizarEmail).indexOf(remetente) !== -1) {
+    opcoes.from = REMETENTE
+    GmailApp.sendEmail(para, assunto, '', opcoes)
+    return
+  }
+  throw new Error('Este script está instalado em ' + conta + ', que não pode enviar como ' + REMETENTE +
+    '. Instale-o logado em ' + REMETENTE + '.')
 }
 
 function marcar(aba, colunas, numeroLinha, status) {
@@ -322,16 +347,10 @@ function testarSequencia() {
   }
   SEQUENCIA.forEach((etapa, i) => {
     const email = etapa.montar(personalizar(dados))
-    MailApp.sendEmail({
-      to: para,
-      subject: '[TESTE ' + (i + 1) + '/' + SEQUENCIA.length + '] ' + email.assunto,
-      htmlBody: modelo(email, dados),
-      name: NOME_REMETENTE,
-      replyTo: RESPONDER_PARA,
-    })
+    enviarEmail(para, '[TESTE ' + (i + 1) + '/' + SEQUENCIA.length + '] ' + email.assunto, modelo(email, dados))
   })
   try {
-    SpreadsheetApp.getActiveSpreadsheet().toast('Os 4 e-mails de teste foram enviados para ' + para + '.', 'Prospecção', 8)
+    SpreadsheetApp.getActiveSpreadsheet().toast('Os 4 e-mails de teste foram enviados para ' + para + ' (remetente ' + REMETENTE + ').', 'Prospecção', 8)
   } catch (erro) {
     console.log('Os 4 e-mails de teste foram enviados para ' + para + '.')
   }
