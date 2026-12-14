@@ -41,6 +41,59 @@ const DISPONIBILIDADE: CampoExtra = {
 
 export const VAGAS: Vaga[] = [
   {
+    id: 'encarregado-externo',
+    icone: '🧭',
+    aba: 'Encarregado(a) Externo(a)',
+    titulo: 'Encarregado(a) Externo(a)',
+    descricao:
+      'Acompanhamento e orientação das equipes nos postos de trabalho, com visitas aos contratos, controle de materiais e atendimento às demandas dos clientes.',
+    aberta: true,
+    atividades: [
+      'Acompanhar e orientar as equipes nos postos de trabalho, garantindo a correta execução das atividades',
+      'Realizar visitas periódicas aos contratos, verificando a qualidade dos serviços prestados e o cumprimento dos procedimentos operacionais',
+      'Fiscalizar a utilização e conservação dos Equipamentos de Proteção Individual (EPIs), uniformes e materiais de trabalho',
+      'Apoiar a implantação de novos colaboradores nos contratos, realizando integração operacional e orientação das atividades',
+      'Controlar a distribuição de materiais, insumos e equipamentos, comunicando à supervisão a necessidade de reposição',
+      'Identificar e reportar ocorrências operacionais, propondo ações corretivas e preventivas',
+      'Acompanhar frequência, pontualidade, faltas e necessidades de substituição das equipes',
+      'Atuar na resolução de ocorrências operacionais e no atendimento às demandas dos clientes, mantendo comunicação constante com a supervisão',
+      'Zelar pelo bom relacionamento entre a empresa, os colaboradores e os clientes, assegurando a excelência na prestação dos serviços',
+    ],
+    requisitos: [
+      'Ensino médio completo',
+      'Experiência anterior em liderança de equipes operacionais',
+      'Conhecimento em rotinas de limpeza, conservação, jardinagem, portaria e recepção será um diferencial',
+      'Conhecimento básico do Pacote Office',
+      'Boa comunicação, organização, proatividade e liderança',
+      'Capacidade de administrar conflitos e orientar equipes',
+      'Disponibilidade para deslocamentos entre os postos de trabalho',
+      'Possuir CNH categoria A e B',
+    ],
+    campos: [
+      {
+        id: 'escolaridade',
+        label: 'Escolaridade',
+        opcoes: ['Ensino médio completo', 'Ensino técnico completo', 'Ensino superior (cursando ou completo)', 'Ensino médio incompleto'],
+      },
+      {
+        id: 'experiencia',
+        label: 'Experiência em liderança de equipes operacionais',
+        opcoes: ['Sem experiência', 'Menos de 1 ano', '1 a 3 anos', 'Mais de 3 anos'],
+      },
+      {
+        id: 'cnh',
+        label: 'CNH',
+        opcoes: ['Categoria A e B', 'Somente categoria B', 'Somente categoria A', 'Não possuo'],
+      },
+      {
+        id: 'deslocamento',
+        label: 'Disponibilidade para deslocamentos entre os postos',
+        opcoes: ['Sim', 'Não'],
+      },
+    ],
+    placeholderObs: 'Empresas onde liderou equipes, tamanho das equipes, áreas (limpeza, portaria, jardinagem…), cursos…',
+  },
+  {
     id: 'supervisor-operacional',
     icone: '📊',
     aba: 'Supervisor Operacional',
