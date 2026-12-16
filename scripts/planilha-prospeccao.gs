@@ -17,7 +17,7 @@
  *    da variável PROSPECCAO_SECRET da Vercel. Salve.
  * 3. Rode uma vez a função instalar (Executar > instalar) e autorize. Ela cria a aba ENVIOS,
  *    a lista de status, o menu "Prospecção" na planilha, o envio diário automático e a
- *    atualização de hora em hora do painel do site.
+ *    atualização do painel do site a cada 10 minutos, já enviando o 1º e-mail dos contatos novos.
  *
  * Não é preciso implantar como app da Web: o descadastro e o painel ficam no site
  * (landing.serviscon.com.br/descadastro e /admin/prospeccao). A planilha conversa com o
@@ -163,7 +163,7 @@ function instalar() {
     .filter(gatilho => ['enviarSequencia', 'sincronizar'].indexOf(gatilho.getHandlerFunction()) !== -1)
     .forEach(gatilho => ScriptApp.deleteTrigger(gatilho))
   ScriptApp.newTrigger('enviarSequencia').timeBased().everyDays(1).atHour(HORA_DO_ENVIO).inTimezone(FUSO).create()
-  ScriptApp.newTrigger('sincronizar').timeBased().everyHours(1).create()
+  ScriptApp.newTrigger('sincronizar').timeBased().everyMinutes(10).create()
 
   // Autoriza o Gmail e confere se esta conta pode enviar como REMETENTE
   const conta = normalizarEmail(Session.getEffectiveUser().getEmail())
@@ -197,8 +197,8 @@ function onOpen() {
 }
 
 function atualizarPainel() {
-  sincronizar()
-  SpreadsheetApp.getActiveSpreadsheet().toast('Painel do site atualizado.', 'Prospecção', 6)
+  const total = sincronizar() || 0
+  SpreadsheetApp.getActiveSpreadsheet().toast('Painel do site atualizado. ' + total + ' e-mail(s) enviado(s).', 'Prospecção', 6)
 }
 
 function enviarAgora() {
@@ -209,14 +209,18 @@ function enviarAgora() {
 // ---------------------------------------------------------------- envio diário
 
 /**
- * Disparo diário: começa a sequência para as linhas novas (STATUS vazio) e envia o próximo
- * e-mail das linhas Ativa com a data vencida. Devolve quantos e-mails saíram.
+ * Envio. O 1º e-mail sai assim que o contato entra na planilha (modo 'novos', chamado pela
+ * sincronização a cada 10 minutos, qualquer dia e hora). O disparo diário das HORA_DO_ENVIO
+ * horas, em dias úteis, cuida da cadência: envia o próximo e-mail (2º, 3º e 4º) das linhas
+ * Ativa com a data vencida e pega qualquer linha nova que tenha sobrado. Devolve quantos
+ * e-mails saíram.
  */
-function enviarSequencia(manual) {
+function enviarSequencia(modo) {
   if (!ENVIO_ATIVO) return 0
+  const soNovos = modo === 'novos'
   const diaDaSemana = Number(Utilities.formatDate(new Date(), FUSO, 'u')) // 1 = segunda ... 7 = domingo
   // O gatilho diário passa um objeto de evento: só true (menu "Enviar agora") conta como manual
-  if (manual !== true && diaDaSemana >= 6) return 0
+  if (!soNovos && modo !== true && diaDaSemana >= 6) return 0
 
   const lock = LockService.getScriptLock()
   if (!lock.tryLock(30000)) return 0
@@ -259,6 +263,7 @@ function enviarSequencia(manual) {
         }
         vistos[chave] = true
       } else if (status === STATUS.ATIVA) {
+        if (soNovos) continue // a cadência (e-mails 2 a 4) só sai no disparo diário
         const proximo = linha[colunas.proximo] instanceof Date ? dataTexto(linha[colunas.proximo]) : String(linha[colunas.proximo]).trim()
         if (proximo && proximo > hoje) continue
       } else {
@@ -571,9 +576,11 @@ function linkDescadastro(email) {
 /**
  * Conversa com o site: marca na planilha quem pediu descadastro, acrescenta à aba CONTATOS
  * as oportunidades aprovadas no painel e envia a foto atual da planilha para o painel
- * /admin/prospeccao. Roda de hora em hora e após cada envio.
+ * /admin/prospeccao. Roda a cada 10 minutos (enviando o 1º e-mail das linhas novas) e após cada envio.
  */
 function sincronizar() {
+  // Traz do site o que foi aprovado e já envia o 1º e-mail das linhas novas
+  if (ENVIO_ATIVO) return enviarSequencia('novos')
   const lock = LockService.getScriptLock()
   lock.waitLock(30000)
   let adicionados = { emails: [], whatsapp: [] }
