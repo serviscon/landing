@@ -16,7 +16,7 @@ function agora() {
 /**
  * PATCH (apenas admin): { status: 'nova' | 'aprovada' | 'descartada' } muda o status;
  * os demais campos, quando enviados, editam a oportunidade.
- * Depois que vai para a planilha, a oportunidade não muda mais aqui: o contato passa a
+ * Depois que vai para a planilha (e-mail ou WhatsApp), a oportunidade não muda mais aqui: o contato passa a
  * ser controlado na aba CONTATOS.
  */
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -39,7 +39,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (!atual) {
       return NextResponse.json({ error: 'Oportunidade não encontrada' }, { status: 404 })
     }
-    if (atual.status === 'na_planilha') {
+    if (atual.status === 'na_planilha' || atual.status === 'whatsapp_na_planilha') {
       return NextResponse.json({ error: 'Este contato já está na planilha. Altere-o na aba CONTATOS.' }, { status: 409 })
     }
 
@@ -55,10 +55,19 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
     if ('status' in corpo) {
       const status = corpo.status
-      if (status !== 'nova' && status !== 'aprovada' && status !== 'descartada') {
+      if (status !== 'nova' && status !== 'aprovada' && status !== 'descartada' && status !== 'whatsapp_enviado') {
         return NextResponse.json({ error: 'Status inválido' }, { status: 400 })
       }
       mudancas.status = status
+      if (status === 'whatsapp_enviado') {
+        const zap = mudancas.whatsapp !== undefined ? mudancas.whatsapp : atual.whatsapp
+        if (!zap) {
+          return NextResponse.json({ error: 'Para marcar como enviado pelo WhatsApp, informe o WhatsApp da empresa.' }, { status: 400 })
+        }
+        mudancas.whatsappEnviadoEm = agora()
+      } else if (atual.status === 'whatsapp_enviado') {
+        mudancas.whatsappEnviadoEm = null // desfez o envio antes de a planilha registrar
+      }
     }
 
     // Só vai para a planilha quem tem e-mail

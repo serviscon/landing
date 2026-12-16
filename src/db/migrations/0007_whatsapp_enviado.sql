@@ -1,0 +1,1 @@
+ALTER TABLE `prospeccao_oportunidades` ADD `whatsappEnviadoEm` text;
