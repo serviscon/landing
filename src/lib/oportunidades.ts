@@ -6,6 +6,9 @@
 
 export const FONTES = ['LinkedIn', 'Gupy', 'Vagas.com.br', 'Instagram', 'Outro']
 
+/** Fonte das empresas achadas pela aba "Empresas potenciais" (não é uma vaga anunciada); fica fora do formulário de vagas */
+export const FONTE_EMPRESA_POTENCIAL = 'Busca de empresas'
+
 export const ORIGENS_EMAIL = ['Anúncio da vaga', 'Site da empresa', 'Cadastro do CNPJ', 'Outro']
 
 // Iguais aos da planilha (SEGMENTOS e SERVICOS em scripts/planilha-prospeccao.gs)

@@ -2,6 +2,7 @@ import { and, eq, inArray } from 'drizzle-orm'
 import { type NextRequest, NextResponse } from 'next/server'
 import { database, prospeccaoDescadastrosTable, prospeccaoOportunidadesTable, prospeccaoPainelTable } from '@/db'
 import { iguais, segredoProspeccao } from '@/lib/prospeccao'
+import { FONTE_EMPRESA_POTENCIAL } from '@/lib/oportunidades'
 
 /**
  * Chamado pelo Apps Script da planilha de prospecção (função sincronizar):
@@ -64,7 +65,7 @@ export async function POST(request: NextRequest) {
         segmento: o.segmento ?? '',
         cidade: o.cidade ?? '',
         servico: o.servico ?? '',
-        observacao: [`Vaga: ${o.cargo} (${o.fonte})`, o.link, o.observacao].filter(Boolean).join(' · '),
+        observacao: [o.fonte === FONTE_EMPRESA_POTENCIAL ? o.cargo : `Vaga: ${o.cargo} (${o.fonte})`, o.link, o.observacao].filter(Boolean).join(' · '),
       }))
 
     const enviadosWhatsapp = await database
