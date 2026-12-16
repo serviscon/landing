@@ -65,7 +65,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const statusFinal = mudancas.status ?? atual.status
     const emailFinal = mudancas.email !== undefined ? mudancas.email : atual.email
     if (statusFinal === 'aprovada' && !(emailFinal && emailValido(emailFinal))) {
-      return NextResponse.json({ error: 'Para aprovar, informe o e-mail da empresa.' }, { status: 400 })
+      return NextResponse.json({ error: 'Para adicionar à planilha de envios, informe o e-mail da empresa.' }, { status: 400 })
     }
 
     const [atualizada] = await database
