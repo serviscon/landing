@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { EmpresasPotenciais } from './_components/empresas-potenciais'
 import { Oportunidades } from './_components/oportunidades'
 
 type Contato = {
@@ -90,7 +91,7 @@ export default function AdminProspeccaoPage() {
   const [painel, setPainel] = useState<Painel | null>(null)
   const [erro, setErro] = useState('')
   const [carregando, setCarregando] = useState(true)
-  const [secao, setSecao] = useState<'planilha' | 'oportunidades'>('planilha')
+  const [secao, setSecao] = useState<'planilha' | 'oportunidades' | 'empresas'>('planilha')
   const [aba, setAba] = useState<'contatos' | 'envios'>('contatos')
   const [busca, setBusca] = useState('')
   const [status, setStatus] = useState('')
@@ -188,6 +189,7 @@ export default function AdminProspeccaoPage() {
             [
               ['planilha', 'Planilha e envios'],
               ['oportunidades', 'Oportunidades (vagas)'],
+              ['empresas', 'Prospecção de e-mail'],
             ] as const
           ).map(([valor, rotulo]) => (
             <button
@@ -203,6 +205,8 @@ export default function AdminProspeccaoPage() {
 
         {secao === 'oportunidades' ? (
           <Oportunidades onNaoAutenticado={irParaLogin} />
+        ) : secao === 'empresas' ? (
+          <EmpresasPotenciais onNaoAutenticado={irParaLogin} />
         ) : erro ? (
           <div className="rounded-lg border border-red-200 bg-red-50 p-6 text-red-700">{erro}</div>
         ) : !painel ? (

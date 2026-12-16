@@ -101,6 +101,9 @@ export function paginaMencionaEmpresa(html: string, empresa: string) {
   return palavras.length > 0 && palavras.every(p => texto.includes(p))
 }
 
+/** `site`: endereço já conhecido, tentado primeiro. `siteConfiavel`: o site veio de um guia de empresas, então não exige que a página cite o nome nem São Luís. `semBuscaNaWeb`: não consulta o buscador (lança erro se o site não for achado só pelo nome). `exigirLocal`: só aceita o site se ele citar São Luís ou Maranhão (evita homônimo de outra cidade). */
+export type OpcoesDaBusca = { site?: string; exigirLocal?: boolean; semBuscaNaWeb?: boolean; siteConfiavel?: boolean }
+
 export type ContatoEncontrado = { email: string | null; whatsapp: string | null; site: string }
 
 /** Endereços prováveis do site a partir do nome (só com nome distintivo, para não cair em site alheio) */
@@ -110,7 +113,9 @@ function enderecosProvaveis(empresa: string) {
   return [`https://www.${nucleo}.com.br`, `https://${nucleo}.com.br`, `https://www.${nucleo}.com`]
 }
 
-async function lerSite(origem: string, empresa: string, resultados: string[], exigirNome: boolean) {
+const citaSaoLuis = (html: string) => /sao luis|maranhao/.test(semAcentos(html))
+
+async function lerSite(origem: string, empresa: string, resultados: string[], exigirNome: boolean, exigirLocal: boolean) {
   const hostname = new URL(origem).hostname
   const paginas = [
     ...resultados.filter(u => new URL(u).origin === origem).slice(0, 2),
@@ -122,19 +127,19 @@ async function lerSite(origem: string, empresa: string, resultados: string[], ex
   const emails: string[] = []
   const zaps: string[] = []
   let respondeu = false
-  for (const pagina of [...new Set(paginas)]) {
-    try {
-      const html = await baixar(pagina)
-      if (exigirNome && !respondeu && !paginaMencionaEmpresa(html, empresa)) return { respondeu: false, email: null, whatsapp: null }
-      respondeu = true
-      emails.push(...emailsDoHtml(html))
-      zaps.push(...whatsappsDoHtml(html))
-    } catch {
-      // página inexistente: segue
-    }
-    const email = melhorEmail(emails, hostname)
-    if (email && PREFERIDOS.test(email) && zaps.length > 0) break
+  let local = false
+  // páginas baixadas ao mesmo tempo (o tempo da função é curto); lidas em ordem
+  const baixadas = await Promise.allSettled([...new Set(paginas)].map(pagina => baixar(pagina, 7000)))
+  for (const baixada of baixadas) {
+    if (baixada.status !== 'fulfilled') continue // página inexistente: segue
+    const html = baixada.value
+    if (exigirNome && !respondeu && !paginaMencionaEmpresa(html, empresa)) return { respondeu: false, email: null, whatsapp: null }
+    respondeu = true
+    if (citaSaoLuis(html)) local = true
+    emails.push(...emailsDoHtml(html))
+    zaps.push(...whatsappsDoHtml(html))
   }
+  if (exigirLocal && !local) return { respondeu, email: null, whatsapp: null }
   return { respondeu, email: melhorEmail(emails, hostname), whatsapp: zaps[0] ?? null }
 }
 
@@ -142,7 +147,8 @@ async function lerSite(origem: string, empresa: string, resultados: string[], ex
  * Procura e-mail e WhatsApp da empresa. Devolve null se achou o site e não há contato;
  * lança erro se não conseguiu consultar nada (buscador limitando, fora do ar): vale tentar de novo depois.
  */
-export async function acharContatoDaEmpresa(empresa: string): Promise<ContatoEncontrado | null> {
+export async function acharContatoDaEmpresa(empresa: string, opcoes: OpcoesDaBusca = {}): Promise<ContatoEncontrado | null> {
+  const { site: siteConhecido, exigirLocal = false, semBuscaNaWeb = false, siteConfiavel = false } = opcoes
   const nucleo = nucleoDoNome(empresa)
   if (nucleo.length < 4) return null
 
@@ -159,9 +165,16 @@ export async function acharContatoDaEmpresa(empresa: string): Promise<ContatoEnc
     return Boolean(melhor.email)
   }
 
-  for (const origem of enderecosProvaveis(empresa)) {
-    if (consideraSite(origem, await lerSite(origem, empresa, [], true))) return melhor
+  const candidatos = [...(siteConhecido ? [new URL(siteConhecido).origin] : []), ...enderecosProvaveis(empresa)]
+  for (const origem of candidatos) {
+    const doGuia = siteConfiavel && origem === (siteConhecido ? new URL(siteConhecido).origin : '')
+    if (consideraSite(origem, await lerSite(origem, empresa, [], !doGuia, exigirLocal && !doGuia))) return melhor
     if (algumSiteLido) break
+  }
+
+  if (semBuscaNaWeb) {
+    if (!algumSiteLido) throw new Error('site não encontrado')
+    return melhor
   }
 
   let resultados: string[] = []
@@ -181,7 +194,7 @@ export async function acharContatoDaEmpresa(empresa: string): Promise<ContatoEnc
 
   const sites = [...new Set(resultados.map(u => new URL(u).origin))].filter(o => dominioCombina(new URL(o).hostname, empresa))
   for (const origem of sites.slice(0, 2)) {
-    if (consideraSite(origem, await lerSite(origem, empresa, resultados, false))) return melhor
+    if (consideraSite(origem, await lerSite(origem, empresa, resultados, false, exigirLocal))) return melhor
   }
   return melhor
 }
