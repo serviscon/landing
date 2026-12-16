@@ -39,12 +39,19 @@ const CORES: Record<StatusOportunidade, string> = {
   aprovada: 'bg-blue-100 text-blue-800',
   na_planilha: 'bg-emerald-100 text-emerald-800',
   descartada: 'bg-red-100 text-red-700',
+  whatsapp_enviado: 'bg-green-100 text-green-800',
+  whatsapp_na_planilha: 'bg-green-100 text-green-800',
 }
+
+// "WhatsApp enviado" reúne os que aguardam a planilha e os que já estão na aba WHATSAPP
+const casaComFiltro = (status: string, filtro: StatusOportunidade | '') =>
+  !filtro || status === filtro || (filtro === 'whatsapp_enviado' && status === 'whatsapp_na_planilha')
 
 const FILTROS: { valor: StatusOportunidade | ''; rotulo: string }[] = [
   { valor: 'nova', rotulo: 'Novas' },
   { valor: 'aprovada', rotulo: 'Na fila da planilha' },
   { valor: 'na_planilha', rotulo: 'Na planilha' },
+  { valor: 'whatsapp_enviado', rotulo: 'WhatsApp enviado' },
   { valor: 'descartada', rotulo: 'Descartadas' },
   { valor: '', rotulo: 'Todas' },
 ]
@@ -83,7 +90,7 @@ function formatarWhatsapp(numero: string) {
   return local.length === 11 ? `(${local.slice(0, 2)}) ${local.slice(2, 7)}-${local.slice(7)}` : `(${local.slice(0, 2)}) ${local.slice(2, 6)}-${local.slice(6)}`
 }
 
-function ContatoWhatsapp({ o }: { o: Oportunidade }) {
+function ContatoWhatsapp({ o, ocupado, onMarcarEnviado }: { o: Oportunidade; ocupado: boolean; onMarcarEnviado: () => void }) {
   const [copiado, setCopiado] = useState(false)
   const mensagem = mensagemWhatsapp(o)
   const numero = o.whatsapp ?? ''
@@ -117,7 +124,25 @@ function ContatoWhatsapp({ o }: { o: Oportunidade }) {
           <Copy className="size-3.5" />
           {copiado ? 'Copiado!' : 'Copiar mensagem'}
         </button>
+        {o.status === 'nova' && (
+          <button
+            type="button"
+            onClick={onMarcarEnviado}
+            disabled={ocupado}
+            title="Registra o envio na aba WHATSAPP da planilha"
+            className="inline-flex items-center gap-1 rounded-md border border-emerald-700 px-3 py-1.5 font-semibold text-emerald-800 text-xs hover:bg-emerald-50 disabled:opacity-50"
+          >
+            <FileSpreadsheet className="size-3.5" />
+            Marcar como enviado
+          </button>
+        )}
       </div>
+      {(o.status === 'whatsapp_enviado' || o.status === 'whatsapp_na_planilha') && (
+        <div className="mt-2 text-green-800 text-xs">
+          Enviado pelo WhatsApp{o.whatsappEnviadoEm ? ` em ${o.whatsappEnviadoEm.slice(8, 10)}/${o.whatsappEnviadoEm.slice(5, 7)}/${o.whatsappEnviadoEm.slice(0, 4)}` : ''}
+          {o.status === 'whatsapp_na_planilha' ? ' · já está na aba WHATSAPP' : ' · entra na aba WHATSAPP na próxima atualização da planilha'}
+        </div>
+      )}
     </div>
   )
 }
@@ -304,11 +329,11 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
     }
   }
 
-  const contar = (status: StatusOportunidade | '') => (status ? lista.filter(o => o.status === status).length : lista.length)
+  const contar = (status: StatusOportunidade | '') => lista.filter(o => casaComFiltro(o.status, status)).length
   const termo = chave(busca.trim())
   const filtradas = lista.filter(
     o =>
-      (!filtro || o.status === filtro) &&
+      casaComFiltro(o.status, filtro) &&
       (!termo || chave(`${o.empresa} ${o.cargo} ${o.email ?? ''} ${o.whatsapp ?? ''} ${o.fonte} ${o.cidade ?? ''}`).includes(termo))
   )
   const campo = (nome: keyof Formulario) => ({
@@ -324,7 +349,7 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
         Gupy e no Vagas.com.br (São Luís); LinkedIn e Instagram você cadastra pelo botão <b>Nova oportunidade</b>.
         Quando a empresa tem e-mail, use <b>Adicionar à planilha de envios</b> (ou o botão que adiciona todas de uma vez): o
         contato entra na aba CONTATOS na próxima atualização da planilha (de hora em hora) e começa a sequência de e-mails no
-        envio seguinte. Sem e-mail, só dá para contatar pelo WhatsApp.
+        envio seguinte. Sem e-mail, contate pelo WhatsApp e clique em <b>Marcar como enviado</b>: o envio vai para a aba WHATSAPP da planilha.
       </p>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -476,7 +501,7 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
             <tbody className="divide-y divide-gray-100">
               {filtradas.map(o => {
                 const status = o.status as StatusOportunidade
-                const travada = status === 'na_planilha'
+                const travada = status === 'na_planilha' || status === 'whatsapp_na_planilha'
                 return (
                   <tr key={o.id} className="align-top">
                     <td className="px-4 py-3">
@@ -507,7 +532,7 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
                           {o.emailOrigem && <div className="text-gray-500 text-xs">{o.emailOrigem}</div>}
                         </>
                       ) : o.whatsapp ? (
-                        <ContatoWhatsapp o={o} />
+                        <ContatoWhatsapp o={o} ocupado={ocupado === o.id} onMarcarEnviado={() => mudarStatus(o, 'whatsapp_enviado')} />
                       ) : (
                         <span className="text-amber-700 text-xs">Falta o e-mail</span>
                       )}
@@ -537,7 +562,7 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
                           {status !== 'nova' && (
                             <Button size="sm" variant="outline" onClick={() => mudarStatus(o, 'nova')} disabled={ocupado === o.id}>
                               <RotateCcw className="size-4" />
-                              {status === 'aprovada' ? 'Tirar da fila' : 'Restaurar'}
+                              {status === 'aprovada' ? 'Tirar da fila' : status === 'whatsapp_enviado' ? 'Desfazer envio' : 'Restaurar'}
                             </Button>
                           )}
                           <Button size="sm" variant="outline" onClick={() => abrirEdicao(o)} disabled={ocupado === o.id}>

@@ -26,6 +26,10 @@
  * Oportunidades: empresas com vagas abertas cadastradas e aprovadas no painel do site
  * (aba Oportunidades) entram sozinhas no fim da aba CONTATOS na sincronização seguinte,
  * com a vaga e o link na coluna OBSERVAÇÃO, e começam a sequência no próximo envio.
+ *
+ * WhatsApp: as empresas sem e-mail são contatadas pelo WhatsApp no painel do site. Quando você
+ * clica em "Marcar como enviado", a sincronização seguinte registra a empresa, o número e a
+ * vaga na aba WHATSAPP, com STATUS "ENVIADO" e a data/hora do envio.
  */
 
 const SEGREDO = 'COLE_AQUI_O_SEGREDO'
@@ -49,6 +53,7 @@ const WHATSAPP = 'https://wa.me/5598986133076?text=' +
 
 const ABA_CONTATOS = 'CONTATOS'
 const ABA_ENVIOS = 'ENVIOS'
+const ABA_WHATSAPP = 'WHATSAPP'
 
 const STATUS = {
   NOVO: '', // linha nova, ainda sem envio: o próximo disparo começa a sequência
@@ -105,6 +110,7 @@ const CAMPOS = [
 ]
 
 const COLUNAS_ENVIOS = ['DATA/HORA', 'EMPRESA', 'NOME', 'E-MAIL', 'SEGMENTO', 'E-MAIL Nº', 'ASSUNTO', 'RESULTADO']
+const COLUNAS_WHATSAPP = ['DATA/HORA DO ENVIO', 'EMPRESA', 'WHATSAPP', 'VAGA', 'SEGMENTO', 'SERVIÇO DE INTERESSE', 'LINK DA VAGA', 'OBSERVAÇÃO', 'STATUS']
 
 /**
  * A sequência: dia (contado a partir do 1º envio) e conteúdo de cada e-mail.
@@ -151,6 +157,7 @@ function instalar() {
 
   const envios = abaEnvios()
   envios.setFrozenRows(1)
+  abaWhatsapp()
 
   ScriptApp.getProjectTriggers()
     .filter(gatilho => ['enviarSequencia', 'sincronizar'].indexOf(gatilho.getHandlerFunction()) !== -1)
@@ -214,7 +221,7 @@ function enviarSequencia(manual) {
   const lock = LockService.getScriptLock()
   if (!lock.tryLock(30000)) return 0
   let enviados = 0
-  let adicionados = []
+  let adicionados = { emails: [], whatsapp: [] }
   try {
     // Sem a lista de descadastros do site, não envia (para não escrever a quem pediu para sair)
     adicionados = receberDoSite()
@@ -569,7 +576,7 @@ function linkDescadastro(email) {
 function sincronizar() {
   const lock = LockService.getScriptLock()
   lock.waitLock(30000)
-  let adicionados = []
+  let adicionados = { emails: [], whatsapp: [] }
   try {
     adicionados = receberDoSite()
   } finally {
@@ -578,19 +585,24 @@ function sincronizar() {
   trocarComSite(dadosDoPainel(), adicionados)
 }
 
-// Busca no site os descadastros e as oportunidades aprovadas e aplica na planilha.
-// Devolve os ids das oportunidades que já estão na aba CONTATOS, para o site tirá-las da fila.
+// Busca no site os descadastros, as oportunidades aprovadas e os envios de WhatsApp e aplica na planilha.
+// Devolve os ids que já estão na planilha (e-mails na aba CONTATOS, WhatsApp na aba WHATSAPP),
+// para o site tirá-los da fila.
 function receberDoSite() {
   const dados = trocarComSite(null)
   aplicarDescadastros(dados.descadastros || [])
-  return adicionarContatos(dados.novosContatos || [])
+  return {
+    emails: adicionarContatos(dados.novosContatos || []),
+    whatsapp: adicionarWhatsapp(dados.whatsappEnviados || []),
+  }
 }
 
 // Envia a foto do painel (ou nada) e as oportunidades já acrescentadas; devolve a resposta do site
 function trocarComSite(painel, adicionados) {
   const corpo = { secret: SEGREDO }
   if (painel) corpo.painel = painel
-  if (adicionados && adicionados.length > 0) corpo.adicionados = adicionados
+  if (adicionados && adicionados.emails && adicionados.emails.length > 0) corpo.adicionados = adicionados.emails
+  if (adicionados && adicionados.whatsapp && adicionados.whatsapp.length > 0) corpo.adicionadosWhatsapp = adicionados.whatsapp
   const resposta = UrlFetchApp.fetch(SITE + '/api/prospeccao/sync', {
     method: 'post',
     contentType: 'application/json',
@@ -638,6 +650,60 @@ function adicionarContatos(novos) {
     aba.getRange(aba.getLastRow() + 1, 1, linhas.length, colunas.total).setValues(linhas)
   }
   return adicionados
+}
+
+// Envios de WhatsApp marcados no painel do site viram linhas na aba WHATSAPP, com STATUS "ENVIADO".
+// O mesmo número não é repetido na aba; o site é avisado de todos os ids para tirá-los da fila.
+function adicionarWhatsapp(enviados) {
+  if (!enviados || enviados.length === 0) return []
+  const aba = abaWhatsapp()
+  const valores = aba.getDataRange().getValues()
+  const existentes = {}
+  for (let i = 1; i < valores.length; i++) {
+    const numero = String(valores[i][2] || '').replace(/\D/g, '')
+    if (numero) existentes[numero] = true
+  }
+
+  const linhas = []
+  const adicionados = []
+  enviados.forEach(item => {
+    const numero = String(item.whatsapp || '').replace(/\D/g, '')
+    adicionados.push(item.id)
+    if (!numero || existentes[numero]) return
+    existentes[numero] = true
+    linhas.push([
+      dataDoSite(item.enviadoEm),
+      seguro(item.empresa),
+      seguro(formatarWhatsapp(numero)),
+      seguro(item.cargo),
+      seguro(item.segmento),
+      seguro(item.servico),
+      seguro(item.link),
+      seguro(item.observacao),
+      'ENVIADO',
+    ])
+  })
+
+  if (linhas.length > 0) {
+    aba.getRange(aba.getLastRow() + 1, 1, linhas.length, COLUNAS_WHATSAPP.length).setValues(linhas)
+  }
+  return adicionados
+}
+
+// "5598999990000" -> "(98) 99999-0000"
+function formatarWhatsapp(numero) {
+  const local = numero.replace(/^55/, '')
+  return local.length === 11
+    ? '(' + local.slice(0, 2) + ') ' + local.slice(2, 7) + '-' + local.slice(7)
+    : local.length === 10
+      ? '(' + local.slice(0, 2) + ') ' + local.slice(2, 6) + '-' + local.slice(6)
+      : numero
+}
+
+// "2026-12-16 14:05:00" (UTC, como o site guarda) -> "16/12/2026 11:05" no fuso da planilha
+function dataDoSite(valor) {
+  const data = new Date(String(valor || '').replace(' ', 'T') + 'Z')
+  return isNaN(data.getTime()) ? '' : Utilities.formatDate(data, FUSO, 'dd/MM/yyyy HH:mm')
 }
 
 function aplicarDescadastros(lista) {
@@ -734,6 +800,21 @@ function abaEnvios() {
       .setValues([COLUNAS_ENVIOS])
       .setFontWeight('bold')
       .setBackground('#1e3a8a')
+      .setFontColor('#ffffff')
+    aba.setFrozenRows(1)
+  }
+  return aba
+}
+
+function abaWhatsapp() {
+  const planilha = SpreadsheetApp.getActiveSpreadsheet()
+  let aba = planilha.getSheetByName(ABA_WHATSAPP)
+  if (!aba) {
+    aba = planilha.insertSheet(ABA_WHATSAPP)
+    aba.getRange(1, 1, 1, COLUNAS_WHATSAPP.length)
+      .setValues([COLUNAS_WHATSAPP])
+      .setFontWeight('bold')
+      .setBackground('#166534')
       .setFontColor('#ffffff')
     aba.setFrozenRows(1)
   }

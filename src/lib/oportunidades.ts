@@ -36,6 +36,8 @@ export const STATUS_OPORTUNIDADE = {
   aprovada: 'Na fila da planilha',
   na_planilha: 'Na planilha',
   descartada: 'Descartada',
+  whatsapp_enviado: 'WhatsApp enviado',
+  whatsapp_na_planilha: 'WhatsApp na planilha',
 } as const
 
 export type StatusOportunidade = keyof typeof STATUS_OPORTUNIDADE

@@ -8,6 +8,8 @@ import { iguais, segredoProspeccao } from '@/lib/prospeccao'
  * recebe a foto atual da planilha para o painel e devolve quem pediu descadastro e as
  * oportunidades aprovadas no painel, que a planilha acrescenta à aba CONTATOS.
  * A planilha confirma em `adicionados` (ids) as que já entraram, e elas saem da fila.
+ * Os contatos marcados como enviados pelo WhatsApp saem em `whatsappEnviados` e a planilha confirma
+ * em `adicionadosWhatsapp` quando já estão na aba WHATSAPP.
  */
 export async function POST(request: NextRequest) {
   const segredo = segredoProspeccao()
@@ -36,6 +38,17 @@ export async function POST(request: NextRequest) {
         .where(and(inArray(prospeccaoOportunidadesTable.id, adicionados), eq(prospeccaoOportunidadesTable.status, 'aprovada')))
     }
 
+    const adicionadosWhatsapp = Array.isArray(corpo.adicionadosWhatsapp)
+      ? corpo.adicionadosWhatsapp.map(Number).filter((id: number) => Number.isInteger(id) && id > 0)
+      : []
+    if (adicionadosWhatsapp.length > 0) {
+      const agora = new Date().toISOString().replace('T', ' ').slice(0, 19)
+      await database
+        .update(prospeccaoOportunidadesTable)
+        .set({ status: 'whatsapp_na_planilha', enviadaPlanilhaEm: agora, updatedAt: agora })
+        .where(and(inArray(prospeccaoOportunidadesTable.id, adicionadosWhatsapp), eq(prospeccaoOportunidadesTable.status, 'whatsapp_enviado')))
+    }
+
     const descadastros = await database.select({ email: prospeccaoDescadastrosTable.email }).from(prospeccaoDescadastrosTable).all()
     const aprovadas = await database
       .select()
@@ -54,7 +67,27 @@ export async function POST(request: NextRequest) {
         observacao: [`Vaga: ${o.cargo} (${o.fonte})`, o.link, o.observacao].filter(Boolean).join(' · '),
       }))
 
-    return NextResponse.json({ ok: true, descadastros: descadastros.map(d => d.email), novosContatos }, { status: 200 })
+    const enviadosWhatsapp = await database
+      .select()
+      .from(prospeccaoOportunidadesTable)
+      .where(eq(prospeccaoOportunidadesTable.status, 'whatsapp_enviado'))
+      .all()
+    const whatsappEnviados = enviadosWhatsapp
+      .filter(o => o.whatsapp)
+      .map(o => ({
+        id: o.id,
+        empresa: o.empresa,
+        whatsapp: o.whatsapp,
+        cargo: o.cargo,
+        link: o.link ?? '',
+        segmento: o.segmento ?? '',
+        servico: o.servico ?? '',
+        cidade: o.cidade ?? '',
+        observacao: o.observacao ?? '',
+        enviadoEm: o.whatsappEnviadoEm ?? '', // "AAAA-MM-DD HH:MM:SS" em UTC
+      }))
+
+    return NextResponse.json({ ok: true, descadastros: descadastros.map(d => d.email), novosContatos, whatsappEnviados }, { status: 200 })
   } catch (error) {
     console.error('POST /api/prospeccao/sync error:', error)
     return NextResponse.json({ ok: false, error: 'Erro ao sincronizar' }, { status: 500 })
