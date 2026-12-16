@@ -1,6 +1,6 @@
 'use client'
 
-import { Check, ExternalLink, Pencil, Plus, RotateCcw, Search, X } from 'lucide-react'
+import { Check, ExternalLink, Pencil, Plus, RotateCcw, Search, Sparkles, X } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import type { Oportunidade } from '@/db/schema'
@@ -98,6 +98,8 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
   const [salvando, setSalvando] = useState(false)
   const [erroForm, setErroForm] = useState('')
   const [ocupado, setOcupado] = useState<number | null>(null)
+  const [buscando, setBuscando] = useState(false)
+  const [resultadoBusca, setResultadoBusca] = useState('')
 
   const carregar = useCallback(async () => {
     setCarregando(true)
@@ -118,6 +120,30 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
   useEffect(() => {
     carregar()
   }, [carregar])
+
+  async function buscarVagas() {
+    setBuscando(true)
+    setResultadoBusca('')
+    setErro('')
+    try {
+      const response = await fetch('/api/prospeccao/oportunidades/buscar', { method: 'POST' })
+      if (response.status === 401) return onNaoAutenticado()
+      const dados = await response.json()
+      if (!response.ok) throw new Error(dados.error ?? 'Erro ao buscar')
+      const falhas = dados.erros?.length ? ` ${dados.erros.length} consulta(s) falharam.` : ''
+      setResultadoBusca(
+        dados.novas > 0
+          ? `${dados.novas} vaga(s) nova(s) adicionada(s) em Novas (${dados.comEmail} com e-mail no anúncio). ${dados.jaCadastradas} já estavam no painel.${falhas}`
+          : `Nenhuma vaga nova: ${dados.encontradas} encontrada(s) e todas já estavam no painel.${falhas}`
+      )
+      if (dados.novas > 0) setFiltro('nova')
+      await carregar()
+    } catch (error) {
+      setErro(error instanceof Error ? error.message : 'Erro ao buscar')
+    } finally {
+      setBuscando(false)
+    }
+  }
 
   function abrirNova() {
     setEditando(null)
@@ -209,7 +235,8 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
   return (
     <div className="mt-4">
       <p className="text-gray-600 text-sm">
-        Empresas que anunciaram vagas para funções que a Serviscon terceiriza (LinkedIn, Gupy, Vagas.com.br, Instagram).
+        Empresas que anunciaram vagas para funções que a Serviscon terceiriza. O botão <b>Buscar novas vagas</b> procura sozinho no
+        Gupy e no Vagas.com.br (São Luís); LinkedIn e Instagram você cadastra pelo botão <b>Nova oportunidade</b>.
         Ao <b>aprovar</b>, o contato entra na aba CONTATOS da planilha na próxima atualização (de hora em hora) e começa a
         sequência de e-mails no envio seguinte. Só é possível aprovar com o e-mail da empresa preenchido.
       </p>
@@ -237,6 +264,10 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
             className="w-72 max-w-full rounded-lg border border-gray-300 bg-white py-2 pr-3 pl-9 text-sm"
           />
         </label>
+        <Button onClick={buscarVagas} disabled={buscando} className="bg-emerald-700 text-white hover:bg-emerald-800">
+          <Sparkles className="size-4" />
+          {buscando ? 'Buscando vagas…' : 'Buscar novas vagas'}
+        </Button>
         {!formAberto && (
           <Button onClick={abrirNova} className="bg-blue-800 text-white hover:bg-blue-900">
             <Plus className="size-4" />
@@ -319,6 +350,9 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
         </form>
       )}
 
+      {resultadoBusca && (
+        <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-emerald-800 text-sm">{resultadoBusca}</div>
+      )}
       {erro && <div className="mt-4 rounded-lg border border-red-200 bg-red-50 p-4 text-red-700 text-sm">{erro}</div>}
 
       {carregando ? (
