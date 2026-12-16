@@ -61,3 +61,30 @@ export const prospeccaoPainelTable = sqliteTable('prospeccao_painel', {
     .default(sql`CURRENT_TIMESTAMP`)
     .notNull(),
 })
+
+// Prospecção: empresas que estão contratando para funções que a Serviscon terceiriza
+// (vagas no LinkedIn, Gupy, Vagas.com.br, Instagram...). Aprovadas, vão para a aba CONTATOS
+// da planilha na próxima sincronização e entram na sequência de e-mails.
+export const prospeccaoOportunidadesTable = sqliteTable('prospeccao_oportunidades', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  empresa: text().notNull(),
+  cargo: text().notNull(), // vaga anunciada: "Porteiro", "Auxiliar de limpeza"...
+  fonte: text().notNull(), // LinkedIn, Gupy, Vagas.com.br, Instagram, Outro
+  link: text(), // anúncio da vaga
+  cidade: text(),
+  segmento: text(), // mesmos segmentos da planilha
+  servico: text(), // serviço da Serviscon que atende a vaga
+  email: text(), // sempre em minúsculas
+  emailOrigem: text(), // onde o e-mail foi encontrado: Anúncio, Site da empresa, CNPJ, Outro
+  observacao: text(),
+  status: text().default('nova').notNull(), // 'nova', 'aprovada', 'na_planilha' ou 'descartada'
+  enviadaPlanilhaEm: text(),
+  createdAt: text()
+    .default(sql`CURRENT_TIMESTAMP`)
+    .notNull(),
+  updatedAt: text()
+    .default(sql`CURRENT_TIMESTAMP`)
+    .notNull(),
+})
+
+export type Oportunidade = typeof prospeccaoOportunidadesTable.$inferSelect
