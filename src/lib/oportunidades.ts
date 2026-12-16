@@ -50,7 +50,42 @@ export type DadosOportunidade = {
   servico: string | null
   email: string | null
   emailOrigem: string | null
+  whatsapp: string | null
   observacao: string | null
+}
+
+/** Número de WhatsApp só com dígitos e DDI 55 ("(98) 99999-0000" -> "5598999990000"); null se não parecer um celular/fixo do Brasil */
+export function normalizarWhatsapp(valor: unknown) {
+  if (typeof valor !== 'string') return null
+  let digitos = valor.replace(/\D/g, '').replace(/^0+/, '')
+  if (digitos.length === 10 || digitos.length === 11) digitos = `55${digitos}`
+  return /^55[1-9]\d[2-9]\d{7,8}$/.test(digitos) ? digitos : null
+}
+
+const OFERTA_POR_SERVICO: Record<string, string> = {
+  'Limpeza e Conservação': 'limpeza e conservação',
+  'Limpeza de Vidros e Fachadas': 'limpeza de vidros e fachadas',
+  'Limpeza Pós-Obra': 'limpeza pós-obra',
+  Portaria: 'portaria',
+  Recepção: 'recepção',
+  'Jardinagem e Paisagismo': 'jardinagem e paisagismo',
+  'Manutenção Predial': 'manutenção predial',
+  Supervisão: 'supervisão operacional',
+}
+
+/** Mensagem pronta para o primeiro contato por WhatsApp com a empresa que anunciou a vaga */
+export function mensagemWhatsapp(o: { empresa: string; cargo: string; servico: string | null }) {
+  const vaga = o.cargo.replace(/\s*\(publicada em [^)]*\)\s*$/i, '').trim()
+  const oferta = (o.servico && OFERTA_POR_SERVICO[o.servico]) || 'serviços de limpeza, portaria e recepção'
+  return [
+    `Olá! Tudo bem? Aqui é da Serviscon, empresa de São Luís que terceiriza ${oferta}.`,
+    `Vimos que a ${o.empresa} está com a vaga de "${vaga}" aberta. Em vez de contratar e administrar essa equipe, a Serviscon pode assumir o serviço, com profissionais treinados e supervisão, e a ${o.empresa} foca no seu negócio.`,
+    'Posso te enviar uma proposta sem compromisso? Com quem falo sobre isso?',
+  ].join('\n\n')
+}
+
+export function linkWhatsapp(numero: string, mensagem: string) {
+  return `https://wa.me/${numero}?text=${encodeURIComponent(mensagem)}`
 }
 
 export function emailValido(email: string) {
@@ -84,6 +119,7 @@ export function lerOportunidade(corpo: Record<string, unknown>): { dados: DadosO
     servico: daLista(corpo.servico, SERVICOS),
     email: email || null,
     emailOrigem: email ? daLista(corpo.emailOrigem, ORIGENS_EMAIL) : null,
+    whatsapp: normalizarWhatsapp(corpo.whatsapp),
     observacao: opcional(corpo.observacao, 1000),
   }
 
@@ -93,5 +129,6 @@ export function lerOportunidade(corpo: Record<string, unknown>): { dados: DadosO
   if (!dados.fonte) erros.push('Escolha onde a vaga foi encontrada')
   if (dados.link && !/^https?:\/\//i.test(dados.link)) erros.push('O link da vaga deve começar com http:// ou https://')
   if (dados.email && !emailValido(dados.email)) erros.push('E-mail inválido')
+  if (texto(corpo.whatsapp) && !dados.whatsapp) erros.push('WhatsApp inválido: use o DDD e o número, por exemplo (98) 99999-0000')
   return { dados, erros }
 }

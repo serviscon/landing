@@ -1,10 +1,10 @@
 'use client'
 
-import { Check, ExternalLink, Pencil, Plus, RotateCcw, Search, X } from 'lucide-react'
+import { Check, Copy, ExternalLink, MessageCircle, Pencil, Plus, RotateCcw, Search, Sparkles, X } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import type { Oportunidade } from '@/db/schema'
-import { FONTES, ORIGENS_EMAIL, SEGMENTOS, SERVICOS, STATUS_OPORTUNIDADE, type StatusOportunidade } from '@/lib/oportunidades'
+import { FONTES, linkWhatsapp, mensagemWhatsapp, ORIGENS_EMAIL, SEGMENTOS, SERVICOS, STATUS_OPORTUNIDADE, type StatusOportunidade } from '@/lib/oportunidades'
 
 type Formulario = {
   empresa: string
@@ -16,6 +16,7 @@ type Formulario = {
   servico: string
   email: string
   emailOrigem: string
+  whatsapp: string
   observacao: string
 }
 
@@ -29,6 +30,7 @@ const VAZIO: Formulario = {
   servico: '',
   email: '',
   emailOrigem: '',
+  whatsapp: '',
   observacao: '',
 }
 
@@ -65,6 +67,7 @@ function paraFormulario(o: Oportunidade): Formulario {
     servico: o.servico ?? '',
     email: o.email ?? '',
     emailOrigem: o.emailOrigem ?? '',
+    whatsapp: o.whatsapp ?? '',
     observacao: o.observacao ?? '',
   }
 }
@@ -73,6 +76,50 @@ function paraFormulario(o: Oportunidade): Formulario {
 function dataBr(valor: string) {
   const partes = /^(\d{4})-(\d{2})-(\d{2})/.exec(valor)
   return partes ? `${partes[3]}/${partes[2]}/${partes[1]}` : valor
+}
+
+function formatarWhatsapp(numero: string) {
+  const local = numero.replace(/^55/, '')
+  return local.length === 11 ? `(${local.slice(0, 2)}) ${local.slice(2, 7)}-${local.slice(7)}` : `(${local.slice(0, 2)}) ${local.slice(2, 6)}-${local.slice(6)}`
+}
+
+function ContatoWhatsapp({ o }: { o: Oportunidade }) {
+  const [copiado, setCopiado] = useState(false)
+  const mensagem = mensagemWhatsapp(o)
+  const numero = o.whatsapp ?? ''
+
+  async function copiar() {
+    try {
+      await navigator.clipboard.writeText(mensagem)
+      setCopiado(true)
+      setTimeout(() => setCopiado(false), 2000)
+    } catch {
+      // sem permissão para copiar: o texto continua visível para selecionar
+    }
+  }
+
+  return (
+    <div className="min-w-64 max-w-sm">
+      <div className="font-medium text-gray-800">WhatsApp {formatarWhatsapp(numero)}</div>
+      <div className="text-gray-500 text-xs">Sem e-mail: contato pelo WhatsApp</div>
+      <p className="mt-2 whitespace-pre-line rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-emerald-900 text-xs">{mensagem}</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <a
+          href={linkWhatsapp(numero, mensagem)}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-3 py-1.5 font-semibold text-white text-xs hover:bg-emerald-800"
+        >
+          <MessageCircle className="size-3.5" />
+          Abrir no WhatsApp
+        </a>
+        <button type="button" onClick={copiar} className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-3 py-1.5 font-semibold text-gray-700 text-xs hover:bg-gray-50">
+          <Copy className="size-3.5" />
+          {copiado ? 'Copiado!' : 'Copiar mensagem'}
+        </button>
+      </div>
+    </div>
+  )
 }
 
 function Campo({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
@@ -98,6 +145,8 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
   const [salvando, setSalvando] = useState(false)
   const [erroForm, setErroForm] = useState('')
   const [ocupado, setOcupado] = useState<number | null>(null)
+  const [buscando, setBuscando] = useState(false)
+  const [resultadoBusca, setResultadoBusca] = useState('')
 
   const carregar = useCallback(async () => {
     setCarregando(true)
@@ -118,6 +167,38 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
   useEffect(() => {
     carregar()
   }, [carregar])
+
+  async function buscarVagas() {
+    setBuscando(true)
+    setResultadoBusca('')
+    setErro('')
+    try {
+      const response = await fetch('/api/prospeccao/oportunidades/buscar', { method: 'POST' })
+      if (response.status === 401) return onNaoAutenticado()
+      const dados = await response.json()
+      if (!response.ok) throw new Error(dados.error ?? 'Erro ao buscar')
+      const falhas = dados.erros?.length ? ` ${dados.erros.length} consulta(s) falharam.` : ''
+      const total = dados.empresasComEmail + dados.empresasSoWhatsapp + dados.empresasSemContato
+      const pendentes = dados.buscasComFalha + dados.aguardando
+      const emails =
+        total + dados.buscasComFalha > 0
+          ? ` Contato: e-mail achado para ${dados.empresasComEmail} empresa(s), só WhatsApp para ${dados.empresasSoWhatsapp}, nenhum para ${dados.empresasSemContato}${pendentes ? `; ${pendentes} ficaram para a próxima busca` : ''}.`
+          : ''
+      setResultadoBusca(
+        (dados.novas > 0
+          ? `${dados.novas} vaga(s) nova(s) em Novas. ${dados.jaCadastradas} já estavam no painel.`
+          : `Nenhuma vaga nova: ${dados.encontradas} encontrada(s), todas já estavam no painel.`) +
+          emails +
+          falhas
+      )
+      if (dados.novas > 0) setFiltro('nova')
+      await carregar()
+    } catch (error) {
+      setErro(error instanceof Error ? error.message : 'Erro ao buscar')
+    } finally {
+      setBuscando(false)
+    }
+  }
 
   function abrirNova() {
     setEditando(null)
@@ -198,7 +279,7 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
   const filtradas = lista.filter(
     o =>
       (!filtro || o.status === filtro) &&
-      (!termo || chave(`${o.empresa} ${o.cargo} ${o.email ?? ''} ${o.fonte} ${o.cidade ?? ''}`).includes(termo))
+      (!termo || chave(`${o.empresa} ${o.cargo} ${o.email ?? ''} ${o.whatsapp ?? ''} ${o.fonte} ${o.cidade ?? ''}`).includes(termo))
   )
   const campo = (nome: keyof Formulario) => ({
     value: form[nome],
@@ -209,7 +290,8 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
   return (
     <div className="mt-4">
       <p className="text-gray-600 text-sm">
-        Empresas que anunciaram vagas para funções que a Serviscon terceiriza (LinkedIn, Gupy, Vagas.com.br, Instagram).
+        Empresas que anunciaram vagas para funções que a Serviscon terceiriza. O botão <b>Buscar novas vagas</b> procura sozinho no
+        Gupy e no Vagas.com.br (São Luís); LinkedIn e Instagram você cadastra pelo botão <b>Nova oportunidade</b>.
         Ao <b>aprovar</b>, o contato entra na aba CONTATOS da planilha na próxima atualização (de hora em hora) e começa a
         sequência de e-mails no envio seguinte. Só é possível aprovar com o e-mail da empresa preenchido.
       </p>
@@ -237,6 +319,10 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
             className="w-72 max-w-full rounded-lg border border-gray-300 bg-white py-2 pr-3 pl-9 text-sm"
           />
         </label>
+        <Button onClick={buscarVagas} disabled={buscando} className="bg-emerald-700 text-white hover:bg-emerald-800">
+          <Sparkles className="size-4" />
+          {buscando ? 'Buscando vagas…' : 'Buscar novas vagas'}
+        </Button>
         {!formAberto && (
           <Button onClick={abrirNova} className="bg-blue-800 text-white hover:bg-blue-900">
             <Plus className="size-4" />
@@ -293,6 +379,9 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
             <Campo rotulo="E-mail da empresa">
               <input {...campo('email')} type="email" maxLength={200} className={ESTILO_CAMPO} />
             </Campo>
+            <Campo rotulo="WhatsApp (se não houver e-mail)">
+              <input {...campo('whatsapp')} type="tel" placeholder="(98) 99999-0000" maxLength={20} className={ESTILO_CAMPO} />
+            </Campo>
             <Campo rotulo="Onde achou o e-mail">
               <select {...campo('emailOrigem')} className={ESTILO_CAMPO}>
                 <option value="">—</option>
@@ -319,6 +408,9 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
         </form>
       )}
 
+      {resultadoBusca && (
+        <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-emerald-800 text-sm">{resultadoBusca}</div>
+      )}
       {erro && <div className="mt-4 rounded-lg border border-red-200 bg-red-50 p-4 text-red-700 text-sm">{erro}</div>}
 
       {carregando ? (
@@ -377,6 +469,8 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
                           <div className="text-gray-800">{o.email}</div>
                           {o.emailOrigem && <div className="text-gray-500 text-xs">{o.emailOrigem}</div>}
                         </>
+                      ) : o.whatsapp ? (
+                        <ContatoWhatsapp o={o} />
                       ) : (
                         <span className="text-amber-700 text-xs">Falta o e-mail</span>
                       )}
