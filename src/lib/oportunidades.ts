@@ -33,7 +33,7 @@ export const SERVICOS = [
 
 export const STATUS_OPORTUNIDADE = {
   nova: 'Nova',
-  aprovada: 'Aprovada',
+  aprovada: 'Na fila da planilha',
   na_planilha: 'Na planilha',
   descartada: 'Descartada',
 } as const

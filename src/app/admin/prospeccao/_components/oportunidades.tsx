@@ -1,6 +1,6 @@
 'use client'
 
-import { Check, Copy, ExternalLink, MessageCircle, Pencil, Plus, RotateCcw, Search, Sparkles, X } from 'lucide-react'
+import { Copy, ExternalLink, FileSpreadsheet, MessageCircle, Pencil, Plus, RotateCcw, Search, Sparkles, X } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import type { Oportunidade } from '@/db/schema'
@@ -43,7 +43,7 @@ const CORES: Record<StatusOportunidade, string> = {
 
 const FILTROS: { valor: StatusOportunidade | ''; rotulo: string }[] = [
   { valor: 'nova', rotulo: 'Novas' },
-  { valor: 'aprovada', rotulo: 'Aprovadas' },
+  { valor: 'aprovada', rotulo: 'Na fila da planilha' },
   { valor: 'na_planilha', rotulo: 'Na planilha' },
   { valor: 'descartada', rotulo: 'Descartadas' },
   { valor: '', rotulo: 'Todas' },
@@ -146,6 +146,7 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
   const [erroForm, setErroForm] = useState('')
   const [ocupado, setOcupado] = useState<number | null>(null)
   const [buscando, setBuscando] = useState(false)
+  const [adicionando, setAdicionando] = useState(false)
   const [resultadoBusca, setResultadoBusca] = useState('')
 
   const carregar = useCallback(async () => {
@@ -274,6 +275,35 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
     }
   }
 
+  const novasComEmail = lista.filter(o => o.status === 'nova' && o.email)
+
+  async function adicionarTodas() {
+    setAdicionando(true)
+    setResultadoBusca('')
+    setErro('')
+    let feitas = 0
+    const falhas: string[] = []
+    try {
+      for (const o of novasComEmail) {
+        const response = await fetch(`/api/prospeccao/oportunidades/${o.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'aprovada' }),
+        })
+        if (response.status === 401) return onNaoAutenticado()
+        if (response.ok) feitas++
+        else falhas.push(o.empresa)
+      }
+      setResultadoBusca(
+        `${feitas} contato(s) na fila da planilha de envios: entram na aba CONTATOS na próxima atualização da planilha.` +
+          (falhas.length ? ` Não foi possível adicionar: ${falhas.join(', ')}.` : '')
+      )
+      await carregar()
+    } finally {
+      setAdicionando(false)
+    }
+  }
+
   const contar = (status: StatusOportunidade | '') => (status ? lista.filter(o => o.status === status).length : lista.length)
   const termo = chave(busca.trim())
   const filtradas = lista.filter(
@@ -292,8 +322,9 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
       <p className="text-gray-600 text-sm">
         Empresas que anunciaram vagas para funções que a Serviscon terceiriza. O botão <b>Buscar novas vagas</b> procura sozinho no
         Gupy e no Vagas.com.br (São Luís); LinkedIn e Instagram você cadastra pelo botão <b>Nova oportunidade</b>.
-        Ao <b>aprovar</b>, o contato entra na aba CONTATOS da planilha na próxima atualização (de hora em hora) e começa a
-        sequência de e-mails no envio seguinte. Só é possível aprovar com o e-mail da empresa preenchido.
+        Quando a empresa tem e-mail, use <b>Adicionar à planilha de envios</b> (ou o botão que adiciona todas de uma vez): o
+        contato entra na aba CONTATOS na próxima atualização da planilha (de hora em hora) e começa a sequência de e-mails no
+        envio seguinte. Sem e-mail, só dá para contatar pelo WhatsApp.
       </p>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -323,6 +354,12 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
           <Sparkles className="size-4" />
           {buscando ? 'Buscando vagas…' : 'Buscar novas vagas'}
         </Button>
+        {novasComEmail.length > 0 && (
+          <Button onClick={adicionarTodas} disabled={adicionando} className="bg-blue-800 text-white hover:bg-blue-900">
+            <FileSpreadsheet className="size-4" />
+            {adicionando ? 'Adicionando…' : `Adicionar à planilha todas com e-mail (${novasComEmail.length})`}
+          </Button>
+        )}
         {!formAberto && (
           <Button onClick={abrirNova} className="bg-blue-800 text-white hover:bg-blue-900">
             <Plus className="size-4" />
@@ -490,17 +527,17 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
                               size="sm"
                               onClick={() => mudarStatus(o, 'aprovada')}
                               disabled={ocupado === o.id || !o.email}
-                              title={o.email ? 'Enviar para a planilha de prospecção' : 'Preencha o e-mail para aprovar'}
+                              title={o.email ? 'Colocar este contato na planilha de envios' : 'Preencha o e-mail para adicionar à planilha'}
                               className="bg-emerald-700 text-white hover:bg-emerald-800"
                             >
-                              <Check className="size-4" />
-                              Aprovar
+                              <FileSpreadsheet className="size-4" />
+                              Adicionar à planilha
                             </Button>
                           )}
                           {status !== 'nova' && (
                             <Button size="sm" variant="outline" onClick={() => mudarStatus(o, 'nova')} disabled={ocupado === o.id}>
                               <RotateCcw className="size-4" />
-                              {status === 'aprovada' ? 'Desfazer aprovação' : 'Restaurar'}
+                              {status === 'aprovada' ? 'Tirar da fila' : 'Restaurar'}
                             </Button>
                           )}
                           <Button size="sm" variant="outline" onClick={() => abrirEdicao(o)} disabled={ocupado === o.id}>
