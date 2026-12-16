@@ -1,10 +1,10 @@
 'use client'
 
-import { Check, ExternalLink, Pencil, Plus, RotateCcw, Search, Sparkles, X } from 'lucide-react'
+import { Check, Copy, ExternalLink, MessageCircle, Pencil, Plus, RotateCcw, Search, Sparkles, X } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import type { Oportunidade } from '@/db/schema'
-import { FONTES, ORIGENS_EMAIL, SEGMENTOS, SERVICOS, STATUS_OPORTUNIDADE, type StatusOportunidade } from '@/lib/oportunidades'
+import { FONTES, linkWhatsapp, mensagemWhatsapp, ORIGENS_EMAIL, SEGMENTOS, SERVICOS, STATUS_OPORTUNIDADE, type StatusOportunidade } from '@/lib/oportunidades'
 
 type Formulario = {
   empresa: string
@@ -16,6 +16,7 @@ type Formulario = {
   servico: string
   email: string
   emailOrigem: string
+  whatsapp: string
   observacao: string
 }
 
@@ -29,6 +30,7 @@ const VAZIO: Formulario = {
   servico: '',
   email: '',
   emailOrigem: '',
+  whatsapp: '',
   observacao: '',
 }
 
@@ -65,6 +67,7 @@ function paraFormulario(o: Oportunidade): Formulario {
     servico: o.servico ?? '',
     email: o.email ?? '',
     emailOrigem: o.emailOrigem ?? '',
+    whatsapp: o.whatsapp ?? '',
     observacao: o.observacao ?? '',
   }
 }
@@ -73,6 +76,50 @@ function paraFormulario(o: Oportunidade): Formulario {
 function dataBr(valor: string) {
   const partes = /^(\d{4})-(\d{2})-(\d{2})/.exec(valor)
   return partes ? `${partes[3]}/${partes[2]}/${partes[1]}` : valor
+}
+
+function formatarWhatsapp(numero: string) {
+  const local = numero.replace(/^55/, '')
+  return local.length === 11 ? `(${local.slice(0, 2)}) ${local.slice(2, 7)}-${local.slice(7)}` : `(${local.slice(0, 2)}) ${local.slice(2, 6)}-${local.slice(6)}`
+}
+
+function ContatoWhatsapp({ o }: { o: Oportunidade }) {
+  const [copiado, setCopiado] = useState(false)
+  const mensagem = mensagemWhatsapp(o)
+  const numero = o.whatsapp ?? ''
+
+  async function copiar() {
+    try {
+      await navigator.clipboard.writeText(mensagem)
+      setCopiado(true)
+      setTimeout(() => setCopiado(false), 2000)
+    } catch {
+      // sem permissão para copiar: o texto continua visível para selecionar
+    }
+  }
+
+  return (
+    <div className="min-w-64 max-w-sm">
+      <div className="font-medium text-gray-800">WhatsApp {formatarWhatsapp(numero)}</div>
+      <div className="text-gray-500 text-xs">Sem e-mail: contato pelo WhatsApp</div>
+      <p className="mt-2 whitespace-pre-line rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-emerald-900 text-xs">{mensagem}</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <a
+          href={linkWhatsapp(numero, mensagem)}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-3 py-1.5 font-semibold text-white text-xs hover:bg-emerald-800"
+        >
+          <MessageCircle className="size-3.5" />
+          Abrir no WhatsApp
+        </a>
+        <button type="button" onClick={copiar} className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-3 py-1.5 font-semibold text-gray-700 text-xs hover:bg-gray-50">
+          <Copy className="size-3.5" />
+          {copiado ? 'Copiado!' : 'Copiar mensagem'}
+        </button>
+      </div>
+    </div>
+  )
 }
 
 function Campo({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
@@ -131,10 +178,18 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
       const dados = await response.json()
       if (!response.ok) throw new Error(dados.error ?? 'Erro ao buscar')
       const falhas = dados.erros?.length ? ` ${dados.erros.length} consulta(s) falharam.` : ''
+      const total = dados.empresasComEmail + dados.empresasSoWhatsapp + dados.empresasSemContato
+      const pendentes = dados.buscasComFalha + dados.aguardando
+      const emails =
+        total + dados.buscasComFalha > 0
+          ? ` Contato: e-mail achado para ${dados.empresasComEmail} empresa(s), só WhatsApp para ${dados.empresasSoWhatsapp}, nenhum para ${dados.empresasSemContato}${pendentes ? `; ${pendentes} ficaram para a próxima busca` : ''}.`
+          : ''
       setResultadoBusca(
-        dados.novas > 0
-          ? `${dados.novas} vaga(s) nova(s) adicionada(s) em Novas (${dados.comEmail} com e-mail no anúncio). ${dados.jaCadastradas} já estavam no painel.${falhas}`
-          : `Nenhuma vaga nova: ${dados.encontradas} encontrada(s) e todas já estavam no painel.${falhas}`
+        (dados.novas > 0
+          ? `${dados.novas} vaga(s) nova(s) em Novas. ${dados.jaCadastradas} já estavam no painel.`
+          : `Nenhuma vaga nova: ${dados.encontradas} encontrada(s), todas já estavam no painel.`) +
+          emails +
+          falhas
       )
       if (dados.novas > 0) setFiltro('nova')
       await carregar()
@@ -224,7 +279,7 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
   const filtradas = lista.filter(
     o =>
       (!filtro || o.status === filtro) &&
-      (!termo || chave(`${o.empresa} ${o.cargo} ${o.email ?? ''} ${o.fonte} ${o.cidade ?? ''}`).includes(termo))
+      (!termo || chave(`${o.empresa} ${o.cargo} ${o.email ?? ''} ${o.whatsapp ?? ''} ${o.fonte} ${o.cidade ?? ''}`).includes(termo))
   )
   const campo = (nome: keyof Formulario) => ({
     value: form[nome],
@@ -324,6 +379,9 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
             <Campo rotulo="E-mail da empresa">
               <input {...campo('email')} type="email" maxLength={200} className={ESTILO_CAMPO} />
             </Campo>
+            <Campo rotulo="WhatsApp (se não houver e-mail)">
+              <input {...campo('whatsapp')} type="tel" placeholder="(98) 99999-0000" maxLength={20} className={ESTILO_CAMPO} />
+            </Campo>
             <Campo rotulo="Onde achou o e-mail">
               <select {...campo('emailOrigem')} className={ESTILO_CAMPO}>
                 <option value="">—</option>
@@ -411,6 +469,8 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
                           <div className="text-gray-800">{o.email}</div>
                           {o.emailOrigem && <div className="text-gray-500 text-xs">{o.emailOrigem}</div>}
                         </>
+                      ) : o.whatsapp ? (
+                        <ContatoWhatsapp o={o} />
                       ) : (
                         <span className="text-amber-700 text-xs">Falta o e-mail</span>
                       )}

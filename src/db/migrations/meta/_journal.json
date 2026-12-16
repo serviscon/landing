@@ -43,6 +43,13 @@
       "when": 1797426948046,
       "tag": "0005_oportunidades",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797432138422,
+      "tag": "0006_whatsapp",
+      "breakpoints": true
     }
   ]
 }

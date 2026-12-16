@@ -130,6 +130,7 @@ export function lerGupy(html: string): VagaEncontrada[] {
       servico,
       email,
       emailOrigem: email ? 'Anúncio da vaga' : null,
+      whatsapp: null,
       observacao: 'Encontrada pela busca automática.',
     })
   }
@@ -158,6 +159,7 @@ export function lerVagasComBr(html: string): VagaEncontrada[] {
       servico,
       email: null,
       emailOrigem: null,
+      whatsapp: null,
       observacao: 'Encontrada pela busca automática.',
     })
   }

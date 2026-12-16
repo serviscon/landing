@@ -76,6 +76,7 @@ export const prospeccaoOportunidadesTable = sqliteTable('prospeccao_oportunidade
   servico: text(), // serviço da Serviscon que atende a vaga
   email: text(), // sempre em minúsculas
   emailOrigem: text(), // onde o e-mail foi encontrado: Anúncio, Site da empresa, CNPJ, Outro
+  whatsapp: text(), // só dígitos com DDI (5598...), quando não há e-mail: o painel monta a mensagem pronta
   observacao: text(),
   status: text().default('nova').notNull(), // 'nova', 'aprovada', 'na_planilha' ou 'descartada'
   enviadaPlanilhaEm: text(),
