@@ -1,10 +1,13 @@
+import { and, eq, inArray } from 'drizzle-orm'
 import { type NextRequest, NextResponse } from 'next/server'
-import { database, prospeccaoDescadastrosTable, prospeccaoPainelTable } from '@/db'
+import { database, prospeccaoDescadastrosTable, prospeccaoOportunidadesTable, prospeccaoPainelTable } from '@/db'
 import { iguais, segredoProspeccao } from '@/lib/prospeccao'
 
 /**
  * Chamado pelo Apps Script da planilha de prospecção (função sincronizar):
- * recebe a foto atual da planilha para o painel e devolve quem pediu descadastro.
+ * recebe a foto atual da planilha para o painel e devolve quem pediu descadastro e as
+ * oportunidades aprovadas no painel, que a planilha acrescenta à aba CONTATOS.
+ * A planilha confirma em `adicionados` (ids) as que já entraram, e elas saem da fila.
  */
 export async function POST(request: NextRequest) {
   const segredo = segredoProspeccao()
@@ -22,8 +25,36 @@ export async function POST(request: NextRequest) {
         .onConflictDoUpdate({ target: prospeccaoPainelTable.id, set: { dados: corpo.painel, updatedAt: agora } })
     }
 
+    const adicionados = Array.isArray(corpo.adicionados)
+      ? corpo.adicionados.map(Number).filter((id: number) => Number.isInteger(id) && id > 0)
+      : []
+    if (adicionados.length > 0) {
+      const agora = new Date().toISOString().replace('T', ' ').slice(0, 19)
+      await database
+        .update(prospeccaoOportunidadesTable)
+        .set({ status: 'na_planilha', enviadaPlanilhaEm: agora, updatedAt: agora })
+        .where(and(inArray(prospeccaoOportunidadesTable.id, adicionados), eq(prospeccaoOportunidadesTable.status, 'aprovada')))
+    }
+
     const descadastros = await database.select({ email: prospeccaoDescadastrosTable.email }).from(prospeccaoDescadastrosTable).all()
-    return NextResponse.json({ ok: true, descadastros: descadastros.map(d => d.email) }, { status: 200 })
+    const aprovadas = await database
+      .select()
+      .from(prospeccaoOportunidadesTable)
+      .where(eq(prospeccaoOportunidadesTable.status, 'aprovada'))
+      .all()
+    const novosContatos = aprovadas
+      .filter(o => o.email)
+      .map(o => ({
+        id: o.id,
+        empresa: o.empresa,
+        email: o.email,
+        segmento: o.segmento ?? '',
+        cidade: o.cidade ?? '',
+        servico: o.servico ?? '',
+        observacao: [`Vaga: ${o.cargo} (${o.fonte})`, o.link, o.observacao].filter(Boolean).join(' · '),
+      }))
+
+    return NextResponse.json({ ok: true, descadastros: descadastros.map(d => d.email), novosContatos }, { status: 200 })
   } catch (error) {
     console.error('POST /api/prospeccao/sync error:', error)
     return NextResponse.json({ ok: false, error: 'Erro ao sincronizar' }, { status: 500 })

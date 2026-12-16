@@ -22,6 +22,10 @@
  * Não é preciso implantar como app da Web: o descadastro e o painel ficam no site
  * (landing.serviscon.com.br/descadastro e /admin/prospeccao). A planilha conversa com o
  * site pela função sincronizar.
+ *
+ * Oportunidades: empresas com vagas abertas cadastradas e aprovadas no painel do site
+ * (aba Oportunidades) entram sozinhas no fim da aba CONTATOS na sincronização seguinte,
+ * com a vaga e o link na coluna OBSERVAÇÃO, e começam a sequência no próximo envio.
  */
 
 const SEGREDO = 'COLE_AQUI_O_SEGREDO'
@@ -210,9 +214,10 @@ function enviarSequencia(manual) {
   const lock = LockService.getScriptLock()
   if (!lock.tryLock(30000)) return 0
   let enviados = 0
+  let adicionados = []
   try {
     // Sem a lista de descadastros do site, não envia (para não escrever a quem pediu para sair)
-    aplicarDescadastros(trocarComSite(null))
+    adicionados = receberDoSite()
 
     const aba = abaContatos()
     const colunas = colunasDoCabecalho(aba)
@@ -282,7 +287,7 @@ function enviarSequencia(manual) {
   }
 
   try {
-    trocarComSite(dadosDoPainel())
+    trocarComSite(dadosDoPainel(), adicionados)
   } catch (erro) {
     console.warn('Envios feitos, mas o painel do site não foi atualizado: ' + erro)
   }
@@ -557,24 +562,35 @@ function linkDescadastro(email) {
 }
 
 /**
- * Conversa com o site: marca na planilha quem pediu descadastro e envia a foto atual da
- * planilha para o painel /admin/prospeccao. Roda de hora em hora e após cada envio.
+ * Conversa com o site: marca na planilha quem pediu descadastro, acrescenta à aba CONTATOS
+ * as oportunidades aprovadas no painel e envia a foto atual da planilha para o painel
+ * /admin/prospeccao. Roda de hora em hora e após cada envio.
  */
 function sincronizar() {
   const lock = LockService.getScriptLock()
   lock.waitLock(30000)
+  let adicionados = []
   try {
-    aplicarDescadastros(trocarComSite(null))
+    adicionados = receberDoSite()
   } finally {
     lock.releaseLock()
   }
-  trocarComSite(dadosDoPainel())
+  trocarComSite(dadosDoPainel(), adicionados)
 }
 
-// Envia a foto do painel (ou nada) e devolve a lista de e-mails descadastrados no site
-function trocarComSite(painel) {
+// Busca no site os descadastros e as oportunidades aprovadas e aplica na planilha.
+// Devolve os ids das oportunidades que já estão na aba CONTATOS, para o site tirá-las da fila.
+function receberDoSite() {
+  const dados = trocarComSite(null)
+  aplicarDescadastros(dados.descadastros || [])
+  return adicionarContatos(dados.novosContatos || [])
+}
+
+// Envia a foto do painel (ou nada) e as oportunidades já acrescentadas; devolve a resposta do site
+function trocarComSite(painel, adicionados) {
   const corpo = { secret: SEGREDO }
   if (painel) corpo.painel = painel
+  if (adicionados && adicionados.length > 0) corpo.adicionados = adicionados
   const resposta = UrlFetchApp.fetch(SITE + '/api/prospeccao/sync', {
     method: 'post',
     contentType: 'application/json',
@@ -585,7 +601,43 @@ function trocarComSite(painel) {
   if (resposta.getResponseCode() !== 200 || !dados.ok) {
     throw new Error('O site recusou a sincronização (' + resposta.getResponseCode() + '): ' + (dados.error || 'confira o SEGREDO'))
   }
-  return dados.descadastros || []
+  return dados
+}
+
+// Oportunidades aprovadas no painel do site viram linhas novas na aba CONTATOS (STATUS vazio:
+// o próximo envio começa a sequência). E-mail que já está na aba não é repetido.
+function adicionarContatos(novos) {
+  if (!novos || novos.length === 0) return []
+  const aba = abaContatos()
+  const colunas = colunasDoCabecalho(aba)
+  const valores = aba.getDataRange().getValues()
+  const existentes = {}
+  for (let i = 1; i < valores.length; i++) {
+    const email = normalizarEmail(valores[i][colunas.email])
+    if (email) existentes[email] = true
+  }
+
+  const linhas = []
+  const adicionados = []
+  novos.forEach(novo => {
+    const email = normalizarEmail(novo.email)
+    adicionados.push(novo.id)
+    if (!email || existentes[email]) return
+    existentes[email] = true
+    const linha = new Array(colunas.total).fill('')
+    linha[colunas.empresa] = seguro(novo.empresa)
+    linha[colunas.email] = seguro(email)
+    linha[colunas.segmento] = seguro(novo.segmento)
+    linha[colunas.cidade] = seguro(novo.cidade)
+    linha[colunas.servico] = seguro(novo.servico)
+    linha[colunas.observacao] = seguro(novo.observacao)
+    linhas.push(linha)
+  })
+
+  if (linhas.length > 0) {
+    aba.getRange(aba.getLastRow() + 1, 1, linhas.length, colunas.total).setValues(linhas)
+  }
+  return adicionados
 }
 
 function aplicarDescadastros(lista) {

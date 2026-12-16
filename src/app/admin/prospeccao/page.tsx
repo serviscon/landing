@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { Oportunidades } from './_components/oportunidades'
 
 type Contato = {
   linha: number
@@ -89,6 +90,7 @@ export default function AdminProspeccaoPage() {
   const [painel, setPainel] = useState<Painel | null>(null)
   const [erro, setErro] = useState('')
   const [carregando, setCarregando] = useState(true)
+  const [secao, setSecao] = useState<'planilha' | 'oportunidades'>('planilha')
   const [aba, setAba] = useState<'contatos' | 'envios'>('contatos')
   const [busca, setBusca] = useState('')
   const [status, setStatus] = useState('')
@@ -115,6 +117,8 @@ export default function AdminProspeccaoPage() {
   useEffect(() => {
     carregar()
   }, [carregar])
+
+  const irParaLogin = useCallback(() => router.push('/admin/login'), [router])
 
   async function handleLogout() {
     await fetch('/api/auth/logout', { method: 'POST' })
@@ -148,7 +152,7 @@ export default function AdminProspeccaoPage() {
           <div>
             <h1 className="font-bold text-2xl text-gray-900">Prospecção por e-mail</h1>
             <p className="text-gray-600">
-              Contatos da planilha de prospecção e cada e-mail enviado
+              Empresas com vagas abertas, contatos da planilha de prospecção e cada e-mail enviado
               {painel && <span className="text-gray-400"> · atualizado em {painel.geradoEm}</span>}
             </p>
           </div>
@@ -179,7 +183,27 @@ export default function AdminProspeccaoPage() {
       </header>
 
       <main className="container mx-auto px-4 py-10">
-        {erro ? (
+        <nav className="mb-8 flex gap-6 border-gray-200 border-b">
+          {(
+            [
+              ['planilha', 'Planilha e envios'],
+              ['oportunidades', 'Oportunidades (vagas)'],
+            ] as const
+          ).map(([valor, rotulo]) => (
+            <button
+              key={valor}
+              type="button"
+              onClick={() => setSecao(valor)}
+              className={`-mb-px border-b-2 px-1 pb-3 font-semibold ${secao === valor ? 'border-blue-800 text-blue-900' : 'border-transparent text-gray-500 hover:text-gray-800'}`}
+            >
+              {rotulo}
+            </button>
+          ))}
+        </nav>
+
+        {secao === 'oportunidades' ? (
+          <Oportunidades onNaoAutenticado={irParaLogin} />
+        ) : erro ? (
           <div className="rounded-lg border border-red-200 bg-red-50 p-6 text-red-700">{erro}</div>
         ) : !painel ? (
           <div className="space-y-4">
