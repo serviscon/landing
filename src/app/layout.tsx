@@ -32,7 +32,7 @@ export default function RootLayout({
             window.dataLayer = window.dataLayer || [];
             function gtag(){dataLayer.push(arguments);}
             gtag('js', new Date());
-            gtag('config', 'AW-11002985895');
+            gtag('config', 'AW-11002985895', { allow_enhanced_conversions: true });
           `}
         </Script>
         {/* Conversões do Google Ads: cliques no WhatsApp e no e-mail (fora do painel admin) */}

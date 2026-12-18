@@ -27,6 +27,17 @@ const WHATSAPP_URL =
 // Conversão "Formulário de proposta" do Google Ads (a tag base fica em app/layout.tsx)
 const CONVERSAO_PROPOSTA = 'AW-11002985895/24CDCOGrzrIdEKf70P4o'
 
+// Formata e-mail e telefone (E.164, +55) como o Google Ads espera nas conversões otimizadas
+function dadosParaConversaoOtimizada(dados: FormData) {
+  const email = String(dados.get('email') ?? '').trim().toLowerCase()
+  let digitos = String(dados.get('telefone') ?? '').replace(/\D/g, '')
+  if (digitos.startsWith('0')) digitos = digitos.replace(/^0+/, '')
+  if (digitos && !digitos.startsWith('55')) digitos = `55${digitos}`
+  const telefone = digitos.length >= 12 ? `+${digitos}` : ''
+  if (!email && !telefone) return null
+  return { ...(email ? { email } : {}), ...(telefone ? { phone_number: telefone } : {}) }
+}
+
 declare global {
   interface Window {
     gtag?: (...args: unknown[]) => void
@@ -45,7 +56,8 @@ export function FaleConosco() {
     setEnviando(true)
     setErros([])
     try {
-      const response = await fetch('/api/contato', { method: 'POST', body: new FormData(form) })
+      const dados = new FormData(form)
+      const response = await fetch('/api/contato', { method: 'POST', body: dados })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
         setErros(data.errors ?? [data.error ?? 'Não foi possível enviar. Tente novamente.'])
@@ -53,6 +65,9 @@ export function FaleConosco() {
       }
       form.reset()
       setEnviado(true)
+      // Conversões otimizadas: o Google recebe e-mail e telefone (criptografados pela própria tag)
+      const userData = dadosParaConversaoOtimizada(dados)
+      if (userData) window.gtag?.('set', 'user_data', userData)
       window.gtag?.('event', 'conversion', { send_to: CONVERSAO_PROPOSTA })
     } catch {
       setErros(['Não foi possível enviar. Verifique sua conexão e tente novamente.'])
