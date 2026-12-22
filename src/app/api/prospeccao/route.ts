@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { type NextRequest, NextResponse } from 'next/server'
-import { database, prospeccaoPainelTable } from '@/db'
+import { database, prospeccaoPainelTable, prospeccaoRemocoesTable } from '@/db'
 import { verifyToken } from '@/lib/auth'
 
 /**
@@ -24,7 +24,8 @@ export async function GET(request: NextRequest) {
         { status: 404 }
       )
     }
-    return NextResponse.json({ ...(registro.dados as object), sincronizadoEm: registro.updatedAt }, { status: 200 })
+    const removendo = (await database.select({ email: prospeccaoRemocoesTable.email }).from(prospeccaoRemocoesTable).all()).map(r => r.email)
+    return NextResponse.json({ ...(registro.dados as object), sincronizadoEm: registro.updatedAt, removendo }, { status: 200 })
   } catch (error) {
     console.error('GET /api/prospeccao error:', error)
     return NextResponse.json({ error: 'Erro ao carregar a prospecção' }, { status: 500 })

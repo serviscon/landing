@@ -1,6 +1,6 @@
 import { and, eq, inArray } from 'drizzle-orm'
 import { type NextRequest, NextResponse } from 'next/server'
-import { database, prospeccaoDescadastrosTable, prospeccaoOportunidadesTable, prospeccaoPainelTable } from '@/db'
+import { database, prospeccaoDescadastrosTable, prospeccaoOportunidadesTable, prospeccaoPainelTable, prospeccaoRemocoesTable } from '@/db'
 import { iguais, segredoProspeccao } from '@/lib/prospeccao'
 import { FONTE_EMPRESA_POTENCIAL, FONTE_MANUAL } from '@/lib/oportunidades'
 
@@ -50,6 +50,15 @@ export async function POST(request: NextRequest) {
         .where(and(inArray(prospeccaoOportunidadesTable.id, adicionadosWhatsapp), eq(prospeccaoOportunidadesTable.status, 'whatsapp_enviado')))
     }
 
+    // Remoções que a planilha já fez saem da fila
+    const removidos = Array.isArray(corpo.removidos)
+      ? corpo.removidos.filter((e: unknown) => typeof e === 'string').map((e: string) => e.trim().toLowerCase())
+      : []
+    if (removidos.length > 0) {
+      await database.delete(prospeccaoRemocoesTable).where(inArray(prospeccaoRemocoesTable.email, removidos))
+    }
+    const remover = (await database.select({ email: prospeccaoRemocoesTable.email }).from(prospeccaoRemocoesTable).all()).map(r => r.email)
+
     const descadastros = await database.select({ email: prospeccaoDescadastrosTable.email }).from(prospeccaoDescadastrosTable).all()
     const aprovadas = await database
       .select()
@@ -93,7 +102,7 @@ export async function POST(request: NextRequest) {
         enviadoEm: o.whatsappEnviadoEm ?? '', // "AAAA-MM-DD HH:MM:SS" em UTC
       }))
 
-    return NextResponse.json({ ok: true, descadastros: descadastros.map(d => d.email), novosContatos, whatsappEnviados }, { status: 200 })
+    return NextResponse.json({ ok: true, descadastros: descadastros.map(d => d.email), novosContatos, whatsappEnviados, remover }, { status: 200 })
   } catch (error) {
     console.error('POST /api/prospeccao/sync error:', error)
     return NextResponse.json({ ok: false, error: 'Erro ao sincronizar' }, { status: 500 })

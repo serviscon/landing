@@ -1,12 +1,13 @@
 'use client'
 
-import { ExternalLink, History, RefreshCw, Search } from 'lucide-react'
+import { ExternalLink, History, RefreshCw, Search, Trash2 } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { EmpresasPotenciais } from './_components/empresas-potenciais'
 import { Oportunidades } from './_components/oportunidades'
+import { Relatorio, type RelatorioPlanilha } from './_components/relatorio'
 
 type Contato = {
   linha: number
@@ -44,6 +45,8 @@ type Painel = {
   totalEnviados: number
   contatos: Contato[]
   envios: Envio[]
+  relatorio?: RelatorioPlanilha // totais por mês de todo o histórico (script atualizado)
+  removendo?: string[] // e-mails que o painel mandou tirar e a planilha ainda não apagou
 }
 
 const CORES_STATUS: Record<string, string> = {
@@ -91,7 +94,7 @@ export default function AdminProspeccaoPage() {
   const [painel, setPainel] = useState<Painel | null>(null)
   const [erro, setErro] = useState('')
   const [carregando, setCarregando] = useState(true)
-  const [secao, setSecao] = useState<'planilha' | 'oportunidades' | 'empresas'>('planilha')
+  const [secao, setSecao] = useState<'planilha' | 'oportunidades' | 'empresas' | 'relatorio'>('planilha')
   const [aba, setAba] = useState<'contatos' | 'envios'>('contatos')
   const [busca, setBusca] = useState('')
   const [status, setStatus] = useState('')
@@ -126,6 +129,34 @@ export default function AdminProspeccaoPage() {
     router.push('/admin/login')
   }
 
+  const [removendo, setRemovendo] = useState<string | null>(null)
+
+  async function remover(c: Contato) {
+    const quem = c.empresa || c.nome || c.email
+    if (
+      !confirm(
+        `Remover ${quem} (${c.email}) da planilha de prospecção?\n\nA linha sai da aba CONTATOS na próxima atualização da planilha e não recebe mais e-mails da sequência. O histórico de envios continua guardado.`
+      )
+    )
+      return
+    setRemovendo(c.email)
+    try {
+      const response = await fetch('/api/prospeccao/remover', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: c.email }),
+      })
+      if (response.status === 401) return irParaLogin()
+      const dados = await response.json()
+      if (!response.ok) throw new Error(dados.error ?? 'Erro ao remover')
+      setPainel(atual => (atual ? { ...atual, removendo: [...(atual.removendo ?? []), c.email.trim().toLowerCase()] } : atual))
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Erro ao remover')
+    } finally {
+      setRemovendo(null)
+    }
+  }
+
   function verEnvios(email: string) {
     setBusca(email)
     setAba('envios')
@@ -148,7 +179,7 @@ export default function AdminProspeccaoPage() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-white">
-      <header className="border-blue-100 border-b bg-white shadow-sm">
+      <header className="border-blue-100 border-b bg-white shadow-sm print:hidden">
         <div className="container mx-auto flex flex-wrap items-center justify-between gap-4 px-4 py-6">
           <div>
             <h1 className="font-bold text-2xl text-gray-900">Prospecção por e-mail</h1>
@@ -184,12 +215,13 @@ export default function AdminProspeccaoPage() {
       </header>
 
       <main className="container mx-auto px-4 py-10">
-        <nav className="mb-8 flex gap-6 border-gray-200 border-b">
+        <nav className="mb-8 flex flex-wrap gap-x-6 border-gray-200 border-b print:hidden">
           {(
             [
               ['planilha', 'Planilha e envios'],
               ['oportunidades', 'Oportunidades (vagas)'],
               ['empresas', 'Prospecção de e-mail'],
+              ['relatorio', 'Relatório'],
             ] as const
           ).map(([valor, rotulo]) => (
             <button
@@ -215,6 +247,8 @@ export default function AdminProspeccaoPage() {
               <div key={i} className="h-24 animate-pulse rounded-lg bg-gray-200" />
             ))}
           </div>
+        ) : secao === 'relatorio' ? (
+          <Relatorio relatorio={painel.relatorio} envios={painel.envios} remetente={painel.remetente} onNaoAutenticado={irParaLogin} />
         ) : (
           <>
             <section className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
@@ -300,8 +334,10 @@ export default function AdminProspeccaoPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
-                      {contatosFiltrados.map(c => (
-                        <tr key={c.linha} className="align-top">
+                      {contatosFiltrados.map(c => {
+                        const saindo = (painel.removendo ?? []).includes(c.email.trim().toLowerCase())
+                        return (
+                        <tr key={c.linha} className={`align-top ${saindo ? 'opacity-50' : ''}`}>
                           <td className="px-4 py-3">
                             <div className="font-semibold text-gray-900">{c.empresa || c.nome || '—'}</div>
                             <div className="text-gray-600">
@@ -314,8 +350,8 @@ export default function AdminProspeccaoPage() {
                             {c.cidade && <div className="text-gray-500 text-xs">{c.cidade}</div>}
                           </td>
                           <td className="px-4 py-3">
-                            <span className={`inline-block rounded-full px-2.5 py-0.5 font-semibold text-xs ${CORES_STATUS[c.status] ?? 'bg-gray-100 text-gray-700'}`}>
-                              {c.status}
+                            <span className={`inline-block rounded-full px-2.5 py-0.5 font-semibold text-xs ${saindo ? 'bg-gray-200 text-gray-700' : (CORES_STATUS[c.status] ?? 'bg-gray-100 text-gray-700')}`}>
+                              {saindo ? 'Removendo da planilha…' : c.status}
                             </span>
                           </td>
                           <td className="px-4 py-3">
@@ -334,19 +370,33 @@ export default function AdminProspeccaoPage() {
                           <td className="px-4 py-3 text-gray-700">{c.ultimo || '—'}</td>
                           <td className="px-4 py-3 text-gray-700">{c.status === 'Ativa' && c.proximo ? dataBr(c.proximo) : '—'}</td>
                           <td className="px-4 py-3 text-right">
-                            {c.enviados > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => verEnvios(c.email)}
-                                className="inline-flex items-center gap-1 text-blue-700 text-xs hover:underline"
-                              >
-                                <History className="size-3.5" />
-                                Ver envios
-                              </button>
-                            )}
+                            <div className="flex flex-col items-end gap-2">
+                              {c.enviados > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => verEnvios(c.email)}
+                                  className="inline-flex items-center gap-1 text-blue-700 text-xs hover:underline"
+                                >
+                                  <History className="size-3.5" />
+                                  Ver envios
+                                </button>
+                              )}
+                              {c.email && !saindo && (
+                                <button
+                                  type="button"
+                                  onClick={() => remover(c)}
+                                  disabled={removendo === c.email}
+                                  className="inline-flex items-center gap-1 text-red-600 text-xs hover:underline disabled:opacity-50"
+                                >
+                                  <Trash2 className="size-3.5" />
+                                  {removendo === c.email ? 'Removendo…' : 'Remover'}
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
-                      ))}
+                        )
+                      })}
                     </tbody>
                   </table>
                 </div>

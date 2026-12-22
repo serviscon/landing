@@ -108,6 +108,33 @@ export function EmpresasPotenciais({ onNaoAutenticado }: { onNaoAutenticado: () 
     }
   }
 
+  async function removerDaPlanilha(o: Oportunidade) {
+    if (
+      !confirm(
+        `Remover ${o.empresa || o.email} (${o.email}) da planilha de prospecção?\n\nA linha sai da aba CONTATOS na próxima atualização da planilha e não recebe mais e-mails da sequência.`
+      )
+    )
+      return
+    setOcupado(o.id)
+    setErro('')
+    try {
+      const response = await fetch('/api/prospeccao/remover', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: o.email }),
+      })
+      if (response.status === 401) return onNaoAutenticado()
+      const dados = await response.json()
+      if (!response.ok) throw new Error(dados.error ?? 'Erro ao remover')
+      setAviso(`${o.empresa || o.email} vai sair da aba CONTATOS na próxima atualização da planilha.`)
+      await carregar()
+    } catch (error) {
+      setErro(error instanceof Error ? error.message : 'Erro ao remover')
+    } finally {
+      setOcupado(null)
+    }
+  }
+
   const novas = lista.filter(o => o.status === 'nova' && o.email)
 
   async function adicionarTodas() {
@@ -247,6 +274,16 @@ export function EmpresasPotenciais({ onNaoAutenticado }: { onNaoAutenticado: () 
                           className="rounded-md border border-gray-300 px-3 py-1.5 font-semibold text-gray-700 text-xs hover:bg-gray-50 disabled:opacity-50"
                         >
                           Descartar
+                        </button>
+                      )}
+                      {o.status === 'na_planilha' && o.email && (
+                        <button
+                          type="button"
+                          disabled={ocupado === o.id}
+                          onClick={() => removerDaPlanilha(o)}
+                          className="rounded-md border border-red-200 px-3 py-1.5 font-semibold text-red-600 text-xs hover:bg-red-50 disabled:opacity-50"
+                        >
+                          Remover da planilha
                         </button>
                       )}
                       {o.status === 'descartada' && o.email && (
