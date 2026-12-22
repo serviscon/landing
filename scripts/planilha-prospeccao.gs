@@ -599,6 +599,7 @@ function receberDoSite() {
   const dados = trocarComSite(null)
   aplicarDescadastros(dados.descadastros || [])
   return {
+    removidos: removerContatos(dados.remover || []),
     emails: adicionarContatos(dados.novosContatos || []),
     whatsapp: adicionarWhatsapp(dados.whatsappEnviados || []),
   }
@@ -610,6 +611,7 @@ function trocarComSite(painel, adicionados) {
   if (painel) corpo.painel = painel
   if (adicionados && adicionados.emails && adicionados.emails.length > 0) corpo.adicionados = adicionados.emails
   if (adicionados && adicionados.whatsapp && adicionados.whatsapp.length > 0) corpo.adicionadosWhatsapp = adicionados.whatsapp
+  if (adicionados && adicionados.removidos && adicionados.removidos.length > 0) corpo.removidos = adicionados.removidos
   const resposta = UrlFetchApp.fetch(SITE + '/api/prospeccao/sync', {
     method: 'post',
     contentType: 'application/json',
@@ -621,6 +623,26 @@ function trocarComSite(painel, adicionados) {
     throw new Error('O site recusou a sincronização (' + resposta.getResponseCode() + '): ' + (dados.error || 'confira o SEGREDO'))
   }
   return dados
+}
+
+// Contatos removidos no painel do site: apaga a linha da aba CONTATOS (de baixo para cima, para
+// não trocar a numeração) e registra na aba ENVIOS. Devolve todos os e-mails, para o site tirá-los da fila.
+function removerContatos(lista) {
+  if (!lista || lista.length === 0) return []
+  const remover = {}
+  lista.forEach(email => {
+    remover[normalizarEmail(email)] = true
+  })
+  const aba = abaContatos()
+  const colunas = colunasDoCabecalho(aba)
+  const valores = aba.getDataRange().getValues()
+  for (let i = valores.length - 1; i >= 1; i--) {
+    if (remover[normalizarEmail(valores[i][colunas.email])]) {
+      registrar(lerLinha(valores[i], colunas), '', '', 'Removido pelo painel')
+      aba.deleteRow(i + 1)
+    }
+  }
+  return lista
 }
 
 // Oportunidades aprovadas no painel do site viram linhas novas na aba CONTATOS (STATUS vazio:

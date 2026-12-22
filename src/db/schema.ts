@@ -92,3 +92,12 @@ export const prospeccaoOportunidadesTable = sqliteTable('prospeccao_oportunidade
 })
 
 export type Oportunidade = typeof prospeccaoOportunidadesTable.$inferSelect
+
+// Prospecção: contatos que o painel mandou tirar da aba CONTATOS. A planilha apaga a linha
+// na próxima sincronização e confirma; aí o e-mail sai desta fila.
+export const prospeccaoRemocoesTable = sqliteTable('prospeccao_remocoes', {
+  email: text().primaryKey(), // sempre em minúsculas
+  createdAt: text()
+    .default(sql`CURRENT_TIMESTAMP`)
+    .notNull(),
+})
