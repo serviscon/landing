@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { EmpresasPotenciais } from './_components/empresas-potenciais'
 import { Oportunidades } from './_components/oportunidades'
+import { Relatorio, type RelatorioPlanilha } from './_components/relatorio'
 
 type Contato = {
   linha: number
@@ -44,6 +45,7 @@ type Painel = {
   totalEnviados: number
   contatos: Contato[]
   envios: Envio[]
+  relatorio?: RelatorioPlanilha // totais por mês de todo o histórico (script atualizado)
   removendo?: string[] // e-mails que o painel mandou tirar e a planilha ainda não apagou
 }
 
@@ -92,7 +94,7 @@ export default function AdminProspeccaoPage() {
   const [painel, setPainel] = useState<Painel | null>(null)
   const [erro, setErro] = useState('')
   const [carregando, setCarregando] = useState(true)
-  const [secao, setSecao] = useState<'planilha' | 'oportunidades' | 'empresas'>('planilha')
+  const [secao, setSecao] = useState<'planilha' | 'oportunidades' | 'empresas' | 'relatorio'>('planilha')
   const [aba, setAba] = useState<'contatos' | 'envios'>('contatos')
   const [busca, setBusca] = useState('')
   const [status, setStatus] = useState('')
@@ -177,7 +179,7 @@ export default function AdminProspeccaoPage() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-white">
-      <header className="border-blue-100 border-b bg-white shadow-sm">
+      <header className="border-blue-100 border-b bg-white shadow-sm print:hidden">
         <div className="container mx-auto flex flex-wrap items-center justify-between gap-4 px-4 py-6">
           <div>
             <h1 className="font-bold text-2xl text-gray-900">Prospecção por e-mail</h1>
@@ -213,12 +215,13 @@ export default function AdminProspeccaoPage() {
       </header>
 
       <main className="container mx-auto px-4 py-10">
-        <nav className="mb-8 flex gap-6 border-gray-200 border-b">
+        <nav className="mb-8 flex flex-wrap gap-x-6 border-gray-200 border-b print:hidden">
           {(
             [
               ['planilha', 'Planilha e envios'],
               ['oportunidades', 'Oportunidades (vagas)'],
               ['empresas', 'Prospecção de e-mail'],
+              ['relatorio', 'Relatório'],
             ] as const
           ).map(([valor, rotulo]) => (
             <button
@@ -244,6 +247,8 @@ export default function AdminProspeccaoPage() {
               <div key={i} className="h-24 animate-pulse rounded-lg bg-gray-200" />
             ))}
           </div>
+        ) : secao === 'relatorio' ? (
+          <Relatorio relatorio={painel.relatorio} envios={painel.envios} remetente={painel.remetente} onNaoAutenticado={irParaLogin} />
         ) : (
           <>
             <section className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">

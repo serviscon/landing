@@ -812,7 +812,91 @@ function dadosDoPainel() {
     totalEnvios: totalEnvios,
     contatos: contatos,
     envios: envios,
+    relatorio: relatorioMensal(),
   }
+}
+
+// Nome curto de cada e-mail da sequência, para o relatório do painel
+const NOMES_ETAPAS = ['Apresentação', 'Serviços', 'Diferenciais', 'Último contato']
+
+/**
+ * Totais por mês de todo o histórico (abas ENVIOS e WHATSAPP), para o relatório do painel:
+ * e-mails enviados (por e-mail da sequência e por segmento), contatos alcançados, novos contatos,
+ * respostas, devoluções, descadastros, remoções, falhas e mensagens de WhatsApp.
+ */
+function relatorioMensal() {
+  const meses = {}
+  const mes = chave => {
+    meses[chave] = meses[chave] || {
+      enviados: 0,
+      contatosAlcancados: 0,
+      novosContatos: 0,
+      porEtapa: {},
+      porSegmento: {},
+      respostas: 0,
+      devolvidos: 0,
+      descadastros: 0,
+      removidos: 0,
+      falhas: 0,
+      whatsapp: 0,
+    }
+    return meses[chave]
+  }
+  const alcancados = {}
+  const mesesPorEmail = {} // e-mail -> meses em que recebeu e-mail (para contar contatos diferentes em qualquer período)
+
+  const envios = abaEnvios()
+  if (envios.getLastRow() > 1) {
+    envios.getRange(2, 1, envios.getLastRow() - 1, COLUNAS_ENVIOS.length).getValues().forEach(linha => {
+      const chave = chaveMes(linha[0])
+      if (!chave) return
+      const m = mes(chave)
+      const resultado = texto(linha[7])
+      if (resultado === 'Enviado') {
+        m.enviados++
+        const etapa = Number(texto(linha[5]).split('/')[0]) || 0
+        const nome = NOMES_ETAPAS[etapa - 1] || 'E-mail ' + etapa
+        m.porEtapa[nome] = (m.porEtapa[nome] || 0) + 1
+        if (etapa === 1) m.novosContatos++
+        const segmento = texto(linha[4]) || 'Sem segmento'
+        m.porSegmento[segmento] = (m.porSegmento[segmento] || 0) + 1
+        const email = normalizarEmail(linha[3])
+        alcancados[chave] = alcancados[chave] || {}
+        if (email && !alcancados[chave][email]) {
+          alcancados[chave][email] = true
+          m.contatosAlcancados++
+          mesesPorEmail[email] = mesesPorEmail[email] || []
+          mesesPorEmail[email].push(chave)
+        }
+      } else if (resultado.indexOf('Respondeu') === 0) m.respostas++
+      else if (resultado.indexOf('E-mail voltou') === 0) m.devolvidos++
+      else if (resultado === 'Descadastrou-se') m.descadastros++
+      else if (resultado === 'Removido pelo painel') m.removidos++
+      else if (resultado.indexOf('Falhou') === 0) m.falhas++
+    })
+  }
+
+  const zap = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ABA_WHATSAPP)
+  if (zap && zap.getLastRow() > 1) {
+    zap.getRange(2, 1, zap.getLastRow() - 1, 1).getValues().forEach(linha => {
+      const chave = chaveMes(linha[0])
+      if (chave) mes(chave).whatsapp++
+    })
+  }
+
+  // Só os meses de cada contato, sem o e-mail
+  const alcance = Object.keys(mesesPorEmail).map(email => mesesPorEmail[email])
+  return { etapas: NOMES_ETAPAS, meses: meses, alcance: alcance }
+}
+
+// Data da planilha (data de verdade, "dd/MM/aaaa HH:mm" ou "aaaa-MM-dd") -> "aaaa-MM"
+function chaveMes(valor) {
+  if (valor instanceof Date) return Utilities.formatDate(valor, FUSO, 'yyyy-MM')
+  const textoData = String(valor || '').trim()
+  let partes = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(textoData)
+  if (partes) return partes[3] + '-' + partes[2]
+  partes = /^(\d{4})-(\d{2})/.exec(textoData)
+  return partes ? partes[1] + '-' + partes[2] : ''
 }
 
 // ---------------------------------------------------------------- abas e registro
