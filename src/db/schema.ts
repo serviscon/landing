@@ -78,6 +78,8 @@ export const prospeccaoOportunidadesTable = sqliteTable('prospeccao_oportunidade
   emailOrigem: text(), // onde o e-mail foi encontrado: Anúncio, Site da empresa, CNPJ, Outro
   whatsapp: text(), // só dígitos com DDI (5598...), quando não há e-mail: o painel monta a mensagem pronta
   observacao: text(),
+  nome: text(), // nome da pessoa de contato (cadastro manual): o e-mail começa com "Olá, Fulano!"
+  frase: text(), // frase personalizada do 1º e-mail (cadastro manual)
   status: text().default('nova').notNull(), // 'nova', 'aprovada', 'na_planilha', 'descartada', 'whatsapp_enviado' ou 'whatsapp_na_planilha'
   enviadaPlanilhaEm: text(),
   whatsappEnviadoEm: text(), // quando foi marcado como enviado pelo WhatsApp (vai para a aba WHATSAPP da planilha)

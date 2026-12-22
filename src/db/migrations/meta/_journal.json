@@ -57,6 +57,13 @@
       "when": 1797435752710,
       "tag": "0007_whatsapp_enviado",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797940811093,
+      "tag": "0008_oportunidade_nome_frase",
+      "breakpoints": true
     }
   ]
 }
