@@ -645,10 +645,12 @@ function adicionarContatos(novos) {
     existentes[email] = true
     const linha = new Array(colunas.total).fill('')
     linha[colunas.empresa] = seguro(novo.empresa)
+    linha[colunas.nome] = seguro(novo.nome || '')
     linha[colunas.email] = seguro(email)
     linha[colunas.segmento] = seguro(novo.segmento)
     linha[colunas.cidade] = seguro(novo.cidade)
     linha[colunas.servico] = seguro(novo.servico)
+    linha[colunas.frase] = seguro(novo.frase || '')
     linha[colunas.observacao] = seguro(novo.observacao)
     linhas.push(linha)
   })

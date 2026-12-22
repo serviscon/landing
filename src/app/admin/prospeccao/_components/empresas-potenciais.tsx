@@ -4,7 +4,8 @@ import { FileSpreadsheet, RotateCcw, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import type { Oportunidade } from '@/db/schema'
-import { FONTE_EMPRESA_POTENCIAL, STATUS_OPORTUNIDADE, type StatusOportunidade } from '@/lib/oportunidades'
+import { FONTE_EMPRESA_POTENCIAL, FONTE_MANUAL, STATUS_OPORTUNIDADE, type StatusOportunidade } from '@/lib/oportunidades'
+import { AdicionarEmails } from './adicionar-emails'
 
 const CORES: Partial<Record<StatusOportunidade, string>> = {
   nova: 'bg-slate-100 text-slate-700',
@@ -42,7 +43,7 @@ export function EmpresasPotenciais({ onNaoAutenticado }: { onNaoAutenticado: () 
       if (response.status === 401) return onNaoAutenticado()
       const dados = await response.json()
       if (!response.ok) throw new Error(dados.error ?? 'Erro ao carregar')
-      setLista((dados.oportunidades as Oportunidade[]).filter(o => o.fonte === FONTE_EMPRESA_POTENCIAL))
+      setLista((dados.oportunidades as Oportunidade[]).filter(o => o.fonte === FONTE_EMPRESA_POTENCIAL || o.fonte === FONTE_MANUAL))
     } catch (error) {
       setErro(error instanceof Error ? error.message : 'Erro ao carregar')
     } finally {
@@ -140,6 +141,15 @@ export function EmpresasPotenciais({ onNaoAutenticado }: { onNaoAutenticado: () 
         contato entra na aba CONTATOS na próxima atualização da planilha e começa a sequência de e-mails.
       </p>
 
+      <AdicionarEmails
+        onNaoAutenticado={onNaoAutenticado}
+        onAdicionados={async mensagem => {
+          setAviso(mensagem)
+          setFiltro('aprovada')
+          await carregar()
+        }}
+      />
+
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <div className="inline-flex flex-wrap rounded-lg border border-gray-300 bg-white p-1">
           {FILTROS.map(f => (
@@ -197,7 +207,8 @@ export function EmpresasPotenciais({ onNaoAutenticado }: { onNaoAutenticado: () 
               filtradas.map(o => (
                 <tr key={o.id} className="border-gray-100 border-t align-top">
                   <td className="px-4 py-3 font-semibold text-gray-900">
-                    {o.empresa}
+                    {o.empresa || o.email}
+                    {o.nome && <div className="font-normal text-gray-600 text-xs">{o.nome}</div>}
                     {o.link && (
                       <a href={o.link} target="_blank" rel="noreferrer" className="block font-normal text-blue-700 text-xs hover:underline">
                         {o.link.replace(/^https?:\/\//, '')}
@@ -205,8 +216,8 @@ export function EmpresasPotenciais({ onNaoAutenticado }: { onNaoAutenticado: () 
                     )}
                   </td>
                   <td className="px-4 py-3 text-gray-700">
-                    {o.cargo.replace(/^Empresa potencial · /, '')}
-                    <div className="text-gray-500 text-xs">{o.servico}</div>
+                    {o.fonte === FONTE_MANUAL ? (o.segmento ?? 'Digitado por você') : o.cargo.replace(/^Empresa potencial · /, '')}
+                    <div className="text-gray-500 text-xs">{[o.servico, o.fonte === FONTE_MANUAL ? 'cadastro manual' : ''].filter(Boolean).join(' · ')}</div>
                   </td>
                   <td className="px-4 py-3 text-gray-800">{o.email ?? <span className="text-gray-400">{o.observacao}</span>}</td>
                   <td className="px-4 py-3">

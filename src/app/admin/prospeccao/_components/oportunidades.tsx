@@ -4,7 +4,7 @@ import { Copy, ExternalLink, FileSpreadsheet, MessageCircle, Pencil, Plus, Rotat
 import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import type { Oportunidade } from '@/db/schema'
-import { FONTE_EMPRESA_POTENCIAL, FONTES, linkWhatsapp, mensagemWhatsapp, ORIGENS_EMAIL, SEGMENTOS, SERVICOS, STATUS_OPORTUNIDADE, type StatusOportunidade } from '@/lib/oportunidades'
+import { FONTE_EMPRESA_POTENCIAL, FONTE_MANUAL, FONTES, linkWhatsapp, mensagemWhatsapp, ORIGENS_EMAIL, SEGMENTOS, SERVICOS, STATUS_OPORTUNIDADE, type StatusOportunidade } from '@/lib/oportunidades'
 
 type Formulario = {
   empresa: string
@@ -182,7 +182,7 @@ export function Oportunidades({ onNaoAutenticado }: { onNaoAutenticado: () => vo
       if (response.status === 401) return onNaoAutenticado()
       const dados = await response.json()
       if (!response.ok) throw new Error(dados.error ?? 'Erro ao carregar')
-      setLista((dados.oportunidades as Oportunidade[]).filter(o => o.fonte !== FONTE_EMPRESA_POTENCIAL)) // as empresas potenciais têm aba própria
+      setLista((dados.oportunidades as Oportunidade[]).filter(o => o.fonte !== FONTE_EMPRESA_POTENCIAL && o.fonte !== FONTE_MANUAL)) // empresas potenciais e e-mails digitados têm aba própria
     } catch (error) {
       setErro(error instanceof Error ? error.message : 'Erro ao carregar')
     } finally {
