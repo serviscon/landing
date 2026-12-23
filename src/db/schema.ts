@@ -101,3 +101,28 @@ export const prospeccaoRemocoesTable = sqliteTable('prospeccao_remocoes', {
     .default(sql`CURRENT_TIMESTAMP`)
     .notNull(),
 })
+
+// Prospecção: registro permanente de cada envio (e-mail e WhatsApp) e evento da sequência,
+// copiado das abas ENVIOS e WHATSAPP da planilha a cada sincronização. Nunca é apagado pela
+// planilha: se linhas sumirem de lá, o histórico e o relatório continuam completos.
+export const prospeccaoEnviosTable = sqliteTable('prospeccao_envios', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  chave: text().notNull().unique(), // canal|destino|etapa|dia|resultado: o mesmo envio não entra duas vezes
+  canal: text().notNull(), // 'email' ou 'whatsapp'
+  dataHora: text().notNull(), // "dd/MM/aaaa HH:mm" (horário de São Luís), como na planilha
+  dia: text().notNull(), // "aaaa-MM-dd"
+  mes: text().notNull(), // "aaaa-MM"
+  empresa: text(),
+  nome: text(),
+  destino: text().notNull(), // e-mail (minúsculas) ou WhatsApp
+  segmento: text(),
+  etapa: text(), // "1/4"... (e-mail) ou vazio
+  assunto: text(),
+  resultado: text().notNull(), // Enviado, Respondeu..., Descadastrou-se, Falhou..., Removido pelo painel
+  origem: text().default('planilha').notNull(), // 'planilha' ou 'gmail' (recuperado da caixa Enviados)
+  createdAt: text()
+    .default(sql`CURRENT_TIMESTAMP`)
+    .notNull(),
+})
+
+export type EnvioProspeccao = typeof prospeccaoEnviosTable.$inferSelect
