@@ -71,6 +71,13 @@
       "when": 1797943056763,
       "tag": "0009_prospeccao_remocoes",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1798029256231,
+      "tag": "0010_prospeccao_envios",
+      "breakpoints": true
     }
   ]
 }

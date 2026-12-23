@@ -1,6 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm'
 import { type NextRequest, NextResponse } from 'next/server'
-import { database, prospeccaoDescadastrosTable, prospeccaoOportunidadesTable, prospeccaoPainelTable, prospeccaoRemocoesTable } from '@/db'
+import { database, prospeccaoDescadastrosTable, prospeccaoEnviosTable, prospeccaoOportunidadesTable, prospeccaoPainelTable, prospeccaoRemocoesTable } from '@/db'
+import { type EnvioRecebido, lerEnvio } from '@/lib/envios-prospeccao'
 import { iguais, segredoProspeccao } from '@/lib/prospeccao'
 import { FONTE_EMPRESA_POTENCIAL, FONTE_MANUAL } from '@/lib/oportunidades'
 
@@ -27,6 +28,36 @@ export async function POST(request: NextRequest) {
         .values({ id: 1, dados: corpo.painel, updatedAt: agora })
         .onConflictDoUpdate({ target: prospeccaoPainelTable.id, set: { dados: corpo.painel, updatedAt: agora } })
     }
+
+    // Registro permanente dos envios: cada linha entra uma vez só e nunca é apagada
+    let enviosNovos = 0
+    if (Array.isArray(corpo.envios) && corpo.envios.length > 0) {
+      const origem = corpo.origemEnvios === 'gmail' ? 'gmail' : 'planilha'
+      const linhas = (corpo.envios as EnvioRecebido[]).slice(0, 20000).flatMap(e => {
+        const lido = lerEnvio(e, origem)
+        return lido ? [lido] : []
+      })
+      for (let i = 0; i < linhas.length; i += 200) {
+        const lote = linhas.slice(i, i + 200)
+        const gravados = await database.insert(prospeccaoEnviosTable).values(lote).onConflictDoNothing().returning({ id: prospeccaoEnviosTable.id })
+        enviosNovos += gravados.length
+      }
+    }
+
+    // Recuperação: dados conhecidos pelo painel dos e-mails que a planilha perdeu
+    const consultar = Array.isArray(corpo.consultar)
+      ? corpo.consultar.filter((e: unknown) => typeof e === 'string').map((e: string) => e.trim().toLowerCase()).slice(0, 2000)
+      : []
+    const conhecidos =
+      consultar.length === 0
+        ? []
+        : await database.select().from(prospeccaoOportunidadesTable).where(inArray(prospeccaoOportunidadesTable.email, consultar)).all()
+    const contatosConhecidos = Object.fromEntries(
+      conhecidos.map(o => [
+        o.email,
+        { empresa: o.empresa, nome: o.nome ?? '', segmento: o.segmento ?? '', cidade: o.cidade ?? '', servico: o.servico ?? '', frase: o.frase ?? '' },
+      ])
+    )
 
     const adicionados = Array.isArray(corpo.adicionados)
       ? corpo.adicionados.map(Number).filter((id: number) => Number.isInteger(id) && id > 0)
@@ -102,7 +133,10 @@ export async function POST(request: NextRequest) {
         enviadoEm: o.whatsappEnviadoEm ?? '', // "AAAA-MM-DD HH:MM:SS" em UTC
       }))
 
-    return NextResponse.json({ ok: true, descadastros: descadastros.map(d => d.email), novosContatos, whatsappEnviados, remover }, { status: 200 })
+    return NextResponse.json(
+      { ok: true, descadastros: descadastros.map(d => d.email), novosContatos, whatsappEnviados, remover, enviosNovos, contatosConhecidos },
+      { status: 200 }
+    )
   } catch (error) {
     console.error('POST /api/prospeccao/sync error:', error)
     return NextResponse.json({ ok: false, error: 'Erro ao sincronizar' }, { status: 500 })

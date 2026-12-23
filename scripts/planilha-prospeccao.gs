@@ -19,6 +19,11 @@
  *    a lista de status, o menu "Prospecção" na planilha, o envio diário automático e a
  *    atualização do painel do site a cada 10 minutos, já enviando o 1º e-mail dos contatos novos.
  *
+ * Cada envio também fica guardado no site (registro permanente): se linhas forem apagadas das
+ * abas ENVIOS ou WHATSAPP, o painel e o relatório continuam contando tudo. As duas abas ficam
+ * protegidas com aviso contra exclusão acidental. Se algo sumiu, use o menu Prospecção →
+ * "Recuperar envios do Gmail".
+ *
  * Não é preciso implantar como app da Web: o descadastro e o painel ficam no site
  * (landing.serviscon.com.br/descadastro e /admin/prospeccao). A planilha conversa com o
  * site pela função sincronizar.
@@ -158,6 +163,7 @@ function instalar() {
   const envios = abaEnvios()
   envios.setFrozenRows(1)
   abaWhatsapp()
+  protegerHistorico()
 
   ScriptApp.getProjectTriggers()
     .filter(gatilho => ['enviarSequencia', 'sincronizar'].indexOf(gatilho.getHandlerFunction()) !== -1)
@@ -191,6 +197,7 @@ function onOpen() {
     .addItem('Enviar agora (contatos novos e com envio vencido)', 'enviarAgora')
     .addItem('Receber os 4 e-mails de teste no meu e-mail', 'testarSequencia')
     .addItem('Atualizar painel do site', 'atualizarPainel')
+    .addItem('Recuperar envios do Gmail', 'recuperarEnviosDoGmail')
     .addSeparator()
     .addItem('Instalar / reinstalar', 'instalar')
     .addToUi()
@@ -606,9 +613,22 @@ function receberDoSite() {
 }
 
 // Envia a foto do painel (ou nada) e as oportunidades já acrescentadas; devolve a resposta do site
-function trocarComSite(painel, adicionados) {
+function trocarComSite(painel, adicionados, extra) {
   const corpo = { secret: SEGREDO }
   if (painel) corpo.painel = painel
+  // Junto com a foto do painel vão os envios recentes (na 1ª vez, o histórico inteiro) para o registro permanente
+  const historicoCompleto = painel && PropertiesService.getDocumentProperties().getProperty('HISTORICO_NO_SITE') !== '1'
+  if (painel) corpo.envios = enviosParaSite(historicoCompleto)
+  if (painel) {
+    try {
+      protegerHistorico()
+    } catch (erro) {
+      console.warn('Não foi possível proteger as abas de histórico: ' + erro)
+    }
+  }
+  if (extra) Object.keys(extra).forEach(chave => {
+    corpo[chave] = extra[chave]
+  })
   if (adicionados && adicionados.emails && adicionados.emails.length > 0) corpo.adicionados = adicionados.emails
   if (adicionados && adicionados.whatsapp && adicionados.whatsapp.length > 0) corpo.adicionadosWhatsapp = adicionados.whatsapp
   if (adicionados && adicionados.removidos && adicionados.removidos.length > 0) corpo.removidos = adicionados.removidos
@@ -622,7 +642,209 @@ function trocarComSite(painel, adicionados) {
   if (resposta.getResponseCode() !== 200 || !dados.ok) {
     throw new Error('O site recusou a sincronização (' + resposta.getResponseCode() + '): ' + (dados.error || 'confira o SEGREDO'))
   }
+  if (historicoCompleto) PropertiesService.getDocumentProperties().setProperty('HISTORICO_NO_SITE', '1')
   return dados
+}
+
+/**
+ * Linhas das abas ENVIOS e WHATSAPP no formato do registro permanente do site. Sem tudo,
+ * manda só as últimas (o site ignora as que já tem): o que entrou desde a última sincronização.
+ */
+function enviosParaSite(tudo) {
+  const linhas = []
+  const ultimas = (aba, colunas) => {
+    const total = aba.getLastRow() - 1
+    if (total < 1) return []
+    const quantas = tudo ? total : Math.min(total, 300)
+    return aba.getRange(aba.getLastRow() - quantas + 1, 1, quantas, colunas).getValues()
+  }
+  ultimas(abaEnvios(), COLUNAS_ENVIOS.length).forEach(l => {
+    linhas.push({
+      canal: 'email',
+      dataHora: dataHoraTexto(l[0]),
+      empresa: texto(l[1]),
+      nome: texto(l[2]),
+      destino: normalizarEmail(l[3]),
+      segmento: texto(l[4]),
+      etapa: texto(l[5]),
+      assunto: texto(l[6]),
+      resultado: texto(l[7]),
+    })
+  })
+  const zap = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ABA_WHATSAPP)
+  if (zap) {
+    ultimas(zap, COLUNAS_WHATSAPP.length).forEach(l => {
+      linhas.push({
+        canal: 'whatsapp',
+        dataHora: dataHoraTexto(l[0]),
+        empresa: texto(l[1]),
+        destino: texto(l[2]),
+        segmento: texto(l[4]),
+        assunto: texto(l[3]),
+        resultado: 'Enviado',
+      })
+    })
+  }
+  return linhas.filter(l => l.dataHora && l.destino && l.resultado)
+}
+
+// Data da planilha (data de verdade ou texto) -> "dd/MM/aaaa HH:mm"
+function dataHoraTexto(valor) {
+  if (valor instanceof Date) return Utilities.formatDate(valor, FUSO, 'dd/MM/yyyy HH:mm')
+  return String(valor || '').trim()
+}
+
+/** Aviso ao tentar apagar ou editar as abas de histórico (o script continua escrevendo nelas) */
+function protegerHistorico() {
+  ;[abaEnvios(), SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ABA_WHATSAPP)].forEach(aba => {
+    if (!aba || aba.getProtections(SpreadsheetApp.ProtectionType.SHEET).length > 0) return
+    aba.protect().setDescription('Histórico da prospecção: não apague linhas, elas contam no relatório.').setWarningOnly(true)
+  })
+}
+
+// ---------------------------------------------------------------- recuperação pelo Gmail
+
+const ASSUNTOS_ETAPAS = [
+  /limpeza e facilities sem dor de cabeça$/i,
+  /só fornecedor para vários serviços$/i,
+  /^Por que .+ escolhem a Serviscon$/i,
+  /^Posso encerrar por aqui/i,
+]
+
+/**
+ * Menu Prospecção → "Recuperar envios do Gmail": procura na caixa Enviados desta conta os
+ * e-mails da sequência dos últimos 120 dias e
+ * 1. guarda cada um no registro permanente do site (o relatório volta a contar);
+ * 2. devolve à aba ENVIOS as linhas que tinham sido apagadas;
+ * 3. devolve à aba CONTATOS quem recebeu e-mail mas não está mais lá, no ponto certo da sequência.
+ * Pode rodar mais de uma vez: nada é repetido.
+ */
+function recuperarEnviosDoGmail() {
+  const lock = LockService.getScriptLock()
+  lock.waitLock(30000)
+  let resumo
+  try {
+    resumo = recuperar()
+  } finally {
+    lock.releaseLock()
+  }
+  const mensagem = resumo.encontrados + ' e-mail(s) da sequência encontrados no Gmail. ' +
+    resumo.linhasEnvios + ' linha(s) devolvida(s) à aba ENVIOS e ' + resumo.contatos + ' contato(s) à aba CONTATOS.'
+  console.log(mensagem)
+  try {
+    SpreadsheetApp.getActiveSpreadsheet().toast(mensagem, 'Prospecção', 15)
+  } catch (erro) {
+    // rodando pelo editor
+  }
+  return resumo
+}
+
+function recuperar() {
+  // 1. E-mails da sequência na caixa Enviados
+  const achados = []
+  const consulta = 'in:sent "podem ser úteis para" newer_than:120d -subject:"[TESTE"'
+  for (let inicio = 0; inicio < 2000; inicio += 100) {
+    const conversas = GmailApp.search(consulta, inicio, 100)
+    conversas.forEach(conversa => {
+      conversa.getMessages().forEach(msg => {
+        const assunto = msg.getSubject()
+        const etapa = ASSUNTOS_ETAPAS.findIndex(padrao => padrao.test(assunto)) + 1
+        const para = (/[^\s<>,;"']+@[^\s<>,;"']+/.exec(msg.getTo() || '') || [''])[0].toLowerCase()
+        if (!etapa || !para || para === normalizarEmail(REMETENTE)) return
+        const empresa = etapa <= 2 && assunto.indexOf(': ') !== -1 ? assunto.slice(0, assunto.indexOf(': ')) : ''
+        achados.push({ email: para, etapa: etapa, data: msg.getDate(), assunto: assunto, empresa: empresa })
+      })
+    })
+    if (conversas.length < 100) break
+  }
+  achados.sort((a, b) => a.data - b.data)
+
+  // 2. Linhas que faltam na aba ENVIOS (mesmo contato, etapa e dia)
+  const envios = abaEnvios()
+  const chave = (email, etapa, dia) => normalizarEmail(email) + '|' + etapa + '|' + dia
+  const existentes = {}
+  if (envios.getLastRow() > 1) {
+    envios.getRange(2, 1, envios.getLastRow() - 1, COLUNAS_ENVIOS.length).getValues().forEach(l => {
+      if (texto(l[7]) !== 'Enviado') return
+      existentes[chave(l[3], Number(texto(l[5]).split('/')[0]) || 0, dataHoraTexto(l[0]).slice(0, 10))] = true
+    })
+  }
+
+  const contatosAba = abaContatos()
+  const colunas = colunasDoCabecalho(contatosAba)
+  const naAba = {}
+  contatosAba.getDataRange().getValues().slice(1).forEach(l => {
+    const email = normalizarEmail(l[colunas.email])
+    if (email) naAba[email] = true
+  })
+
+  // Dados que o painel conhece de quem sumiu da aba CONTATOS (empresa, nome, segmento...)
+  const faltando = {}
+  achados.forEach(a => {
+    if (!naAba[a.email]) faltando[a.email] = true
+  })
+  const conhecidos = Object.keys(faltando).length
+    ? trocarComSite(null, null, { consultar: Object.keys(faltando) }).contatosConhecidos || {}
+    : {}
+
+  const novasLinhas = []
+  const registro = []
+  achados.forEach(a => {
+    const dataHora = Utilities.formatDate(a.data, FUSO, 'dd/MM/yyyy HH:mm')
+    const info = conhecidos[a.email] || {}
+    const empresa = info.empresa || a.empresa
+    const linha = [dataHora, empresa, info.nome || '', a.email, info.segmento || '', a.etapa + '/' + SEQUENCIA.length, a.assunto, 'Enviado']
+    registro.push({
+      canal: 'email', dataHora: dataHora, empresa: empresa, nome: info.nome || '', destino: a.email,
+      segmento: info.segmento || '', etapa: a.etapa + '/' + SEQUENCIA.length, assunto: a.assunto, resultado: 'Enviado',
+    })
+    const k = chave(a.email, a.etapa, dataHora.slice(0, 10))
+    if (!existentes[k]) {
+      existentes[k] = true
+      novasLinhas.push(linha.map(seguro))
+    }
+  })
+  if (novasLinhas.length > 0) {
+    const destino = envios.getRange(envios.getLastRow() + 1, 1, novasLinhas.length, COLUNAS_ENVIOS.length)
+    destino.setNumberFormat('@')
+    destino.setValues(novasLinhas)
+  }
+
+  // 3. Contatos que receberam e-mail mas sumiram da aba CONTATOS, no ponto em que estavam
+  const ultimo = {}
+  achados.forEach(a => {
+    if (faltando[a.email] && (!ultimo[a.email] || a.etapa >= ultimo[a.email].etapa)) ultimo[a.email] = a
+  })
+  const contatos = Object.keys(ultimo).map(email => {
+    const a = ultimo[email]
+    const info = conhecidos[email] || {}
+    const linha = new Array(colunas.total).fill('')
+    const seguinte = SEQUENCIA[a.etapa]
+    linha[colunas.empresa] = seguro(info.empresa || a.empresa)
+    linha[colunas.nome] = seguro(info.nome || '')
+    linha[colunas.email] = seguro(email)
+    linha[colunas.segmento] = seguro(info.segmento || '')
+    linha[colunas.cidade] = seguro(info.cidade || '')
+    linha[colunas.servico] = seguro(info.servico || '')
+    linha[colunas.frase] = seguro(info.frase || '')
+    linha[colunas.observacao] = 'Recuperado do Gmail em ' + Utilities.formatDate(new Date(), FUSO, 'dd/MM/yyyy')
+    linha[colunas.status] = seguinte ? STATUS.ATIVA : STATUS.CONCLUIDA
+    linha[colunas.enviados] = String(a.etapa)
+    linha[colunas.ultimo] = Utilities.formatDate(a.data, FUSO, 'dd/MM/yyyy HH:mm')
+    linha[colunas.proximo] = seguinte ? dataTexto(somarDias(a.data, seguinte.dia - SEQUENCIA[a.etapa - 1].dia)) : ''
+    return linha
+  })
+  if (contatos.length > 0) {
+    const destino = contatosAba.getRange(contatosAba.getLastRow() + 1, 1, contatos.length, colunas.total)
+    destino.setNumberFormat('@')
+    destino.setValues(contatos)
+  }
+
+  // 1. Registro permanente no site (o site ignora o que já tem)
+  if (registro.length > 0) trocarComSite(null, null, { envios: registro, origemEnvios: 'gmail' })
+  trocarComSite(dadosDoPainel(), null)
+
+  return { encontrados: achados.length, linhasEnvios: novasLinhas.length, contatos: contatos.length }
 }
 
 // Contatos removidos no painel do site: apaga a linha da aba CONTATOS (de baixo para cima, para
